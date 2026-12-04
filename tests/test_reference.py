@@ -210,6 +210,18 @@ class ProjectTests(unittest.TestCase):
         with zipfile.ZipFile(wrapper) as jar:
             self.assertIsNone(jar.testzip())
 
+    def test_engine_suites_registered(self):
+        # Gradle's JUnit task is disabled for :engine; every suite must run through EngineSelfTest.
+        test_dir = ROOT / "engine/src/test/java/com/zfkirke0109/threatscanner/engine"
+        runner = (test_dir / "EngineSelfTest.java").read_text(encoding="utf-8")
+        suites = sorted(p.stem for p in test_dir.rglob("*Test.java") if p.stem != "EngineSelfTest")
+        self.assertTrue(suites)
+        for name in suites:
+            self.assertIn(name + ".class", runner, f"{name} is not registered in EngineSelfTest.SUITES")
+        build = (ROOT / "engine/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn("enabled = false", build)
+        self.assertIn("dependsOn(engineSelfTest)", build)
+
     def test_android_starter_manifest_scope(self):
         manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
         self.assertFalse(manifest.findall("uses-permission"))
