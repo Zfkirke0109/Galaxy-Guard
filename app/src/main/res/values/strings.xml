@@ -8,13 +8,20 @@
     <string name="cancelled">Scan cancelled. Coverage is incomplete.</string>
     <string name="timed_out">The read timed out. Coverage is incomplete.</string>
     <string name="interrupted">The previous scan was interrupted. Choose the file again.</string>
-    <string name="access_failed">The provider denied access. Choose the document again.</string>
+    <string name="access_failed">The provider denied access. Choose the document again. Coverage is incomplete.</string>
     <string name="unreadable">The document could not be read. Coverage is incomplete.</string>
+    <string name="stalled">The provider stopped sending data before the end of the file. Coverage is incomplete.</string>
+    <string name="unavailable">The document is no longer available. Choose it again. Coverage is incomplete.</string>
     <string name="seed_failed">The local indicator database could not be verified or opened. No verdict is available.</string>
     <string name="oversize">This file exceeds the 256 MiB scan limit. Coverage is incomplete.</string>
     <string name="marker">Harmless project self-test marker recognized.</string>
     <string name="listed">Review this file. Its exact hash appears in the Échap surveillance-app dataset. This association alone does not establish malicious use.</string>
     <string name="no_match">No known match in this database. The whole-file hash was checked. Other threats may be present.</string>
-    <string name="details">%1$s\n\nSHA-256\n%2$s\n\nDatabase checked: Échap · %3$d indicators\nSource revision: %4$s\nSource commit date: %5$s</string>
+    <string name="high_confidence">High-confidence finding from independently reviewed evidence. Review the details before acting.</string>
+    <string name="details">%1$s\n\nSHA-256\n%2$s\n\nCoverage: whole file, %3$s read\nDatabase checked: Échap · %4$s\nSource revision: %5$s\nSource commit date: %6$s</string>
+    <plurals name="indicator_count">
+        <item quantity="one">%d indicator</item>
+        <item quantity="other">%d indicators</item>
+    </plurals>
     <string name="credit">Indicator data adapted from Julien Voisin and Tek for Échap and contributors. SHA-256 values were extracted, normalized and indexed. CC BY 4.0.\nhttps://github.com/AssoEchap/stalkerware-indicators\nhttps://creativecommons.org/licenses/by/4.0/</string>
 </resources>

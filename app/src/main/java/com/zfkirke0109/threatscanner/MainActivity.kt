@@ -33,9 +33,10 @@ class MainActivity : ComponentActivity() {
         pick.setOnClickListener { picker.launch(arrayOf("*/*")) }
         cancel.setOnClickListener { model.cancel() }
         model.state.observe(this) { current ->
-            status.text = current.text
-            pick.isEnabled = !current.busy
-            cancel.visibility = if (current.busy) View.VISIBLE else View.GONE
+            val busy = current == ScreenState.Busy
+            status.text = ReportText.render(this, current)
+            pick.isEnabled = !busy
+            cancel.visibility = if (busy) View.VISIBLE else View.GONE
         }
     }
 }

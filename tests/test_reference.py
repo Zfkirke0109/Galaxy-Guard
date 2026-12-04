@@ -242,6 +242,29 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(manifest.find("application").get(ns + "allowBackup"), "false")
         self.assertEqual(manifest.find("application/activity").get(ns + "exported"), "true")
 
+    def test_backup_and_device_transfer_exclude_app_data(self):
+        # allowBackup="false" stops cloud backup but, from Android 12, not device-to-device transfer.
+        # Scan results and evidence describe one device, so no app data domain may leave it either way.
+        ns = "{http://schemas.android.com/apk/res/android}"
+        app = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot().find("application")
+        self.assertEqual(app.get(ns + "dataExtractionRules"), "@xml/data_extraction_rules")
+        rules = ET.parse(ROOT / "app/src/main/res/xml/data_extraction_rules.xml").getroot()
+        self.assertEqual(rules.tag, "data-extraction-rules")
+        domains = {"root", "file", "database", "sharedpref", "external",
+                   "device_root", "device_file", "device_database", "device_sharedpref"}
+        for section in ("cloud-backup", "device-transfer"):
+            node = rules.find(section)
+            self.assertIsNotNone(node, section)
+            self.assertFalse(node.findall("include"), section)
+            excluded = {e.get("domain") for e in node.findall("exclude") if e.get("path") == "."}
+            self.assertEqual(excluded, domains, section)
+        # API 28-30 read fullBackupContent instead; it must exclude the same domains.
+        self.assertEqual(app.get(ns + "fullBackupContent"), "@xml/backup_rules")
+        legacy = ET.parse(ROOT / "app/src/main/res/xml/backup_rules.xml").getroot()
+        self.assertEqual(legacy.tag, "full-backup-content")
+        self.assertFalse(legacy.findall("include"))
+        self.assertEqual({e.get("domain") for e in legacy.findall("exclude") if e.get("path") == "."}, domains)
+
 
 if __name__ == "__main__":
     unittest.main()

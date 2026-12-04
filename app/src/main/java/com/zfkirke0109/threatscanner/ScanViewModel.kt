@@ -12,106 +12,109 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
 import com.zfkirke0109.threatscanner.engine.DigestScanner
-import java.io.IOException
+import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
+import com.zfkirke0109.threatscanner.engine.report.DocumentScan
+import com.zfkirke0109.threatscanner.engine.report.Reason
+import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import java.io.InputStream
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-data class ScanState(val busy: Boolean, val text: String)
-
-class ScanViewModel(private val app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
-    private class ReadTask {
-        val cancelled = AtomicBoolean()
-        val signal = CancellationSignal()
-        val stream = AtomicReference<InputStream?>(null)
-    }
-
+class ScanViewModel(private val app: Application, saved: SavedStateHandle) : AndroidViewModel(app) {
     private val main = Handler(Looper.getMainLooper())
-    private val reader = Executors.newSingleThreadExecutor()
-    private val closer = Executors.newSingleThreadExecutor()
-    private var active: ReadTask? = null
-    private val timeout = Runnable { stop(R.string.timed_out) }
-    private val startText = if (saved.get<Boolean>("reading") == true) R.string.interrupted else R.string.ready
-    private val mutableState = MutableLiveData(ScanState(false, app.getString(startText)))
-    val state: LiveData<ScanState> = mutableState
+    private val reader: ExecutorService = Executors.newSingleThreadExecutor()
+    private val closer: ExecutorService = Executors.newSingleThreadExecutor()
+    private val mutableState = MutableLiveData<ScreenState>()
+    val state: LiveData<ScreenState> = mutableState
 
-    init { saved["reading"] = false }
+    private val controller = ScanController(
+        store = SavedStateStore(saved),
+        ui = HandlerUiThread(main),
+        worker = reader,
+        timeoutMs = TIMEOUT_MS,
+        publish = { mutableState.value = it },
+    )
+
+    init {
+        mutableState.value = controller.state
+    }
 
     fun scan(uri: Uri) {
-        if (active != null) return
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
-            mutableState.value = ScanState(false, app.getString(R.string.unreadable))
+            controller.reject(Reason.UNAVAILABLE)
             return
         }
-        val task = ReadTask()
-        active = task
-        saved["reading"] = true
-        mutableState.value = ScanState(true, app.getString(R.string.busy))
-        main.postDelayed(timeout, 120_000)
-        reader.execute {
-            val message = readAndClassify(uri, task)
-            main.post {
-                if (active === task) {
-                    main.removeCallbacks(timeout)
-                    active = null
-                    saved["reading"] = false
-                    mutableState.value = ScanState(false, message)
-                }
-            }
-        }
+        val documents = DocumentReader(app.contentResolver, closer) { digest -> seedLookup(digest) }
+        controller.start { job -> documents.read(uri, job, DigestScanner.MAX_BYTES) }
     }
 
-    private fun readAndClassify(uri: Uri, task: ReadTask): String {
-        val digest = try {
-            val fd = app.contentResolver.openFileDescriptor(uri, "r", task.signal) ?: return app.getString(R.string.unreadable)
-            ParcelFileDescriptor.AutoCloseInputStream(fd).use { stream ->
-                task.stream.set(stream)
-                try {
-                    DigestScanner.hash(stream, DigestScanner.MAX_BYTES) { task.cancelled.get() }
-                } finally {
-                    task.stream.set(null)
-                }
-            }
-        } catch (_: DigestScanner.SizeLimit) {
-            return app.getString(R.string.oversize)
-        } catch (_: SecurityException) {
-            return app.getString(R.string.access_failed)
-        } catch (_: IOException) {
-            return app.getString(R.string.unreadable)
-        } catch (_: RuntimeException) {
-            return app.getString(R.string.unreadable)
-        }
-        if (task.cancelled.get()) return app.getString(R.string.cancelled)
-        val hit = try { SeedIndex.lookup(app, digest) } catch (_: Exception) {
-            return app.getString(R.string.seed_failed)
-        }
-        val label = when (DigestScanner.classify(digest) { hit.listed }) {
-            DigestScanner.Outcome.TEST_MARKER -> R.string.marker
-            DigestScanner.Outcome.SOURCE_LISTED -> R.string.listed
-            DigestScanner.Outcome.NO_KNOWN_MATCH -> R.string.no_match
-        }
-        return app.getString(R.string.details, app.getString(label), digest, hit.count, hit.revision, hit.date)
-    }
+    fun cancel() = controller.cancel()
 
-    fun cancel() = stop(R.string.cancelled)
-
-    private fun stop(reason: Int) {
-        val task = active ?: return
-        active = null
-        task.cancelled.set(true)
-        main.removeCallbacks(timeout)
-        saved["reading"] = false
-        mutableState.value = ScanState(false, app.getString(reason))
-        closer.execute {
-            try { task.signal.cancel() } finally { runCatching { task.stream.getAndSet(null)?.close() } }
-        }
+    private fun seedLookup(digest: String): DocumentScan.LookupResult {
+        val hit = SeedIndex.lookup(app, digest)
+        return DocumentScan.LookupResult(hit.listed, DatabaseIdentity("echap", hit.revision, hit.date, hit.count, 1))
     }
 
     override fun onCleared() {
-        cancel()
+        controller.cancel()
         reader.shutdownNow()
         closer.shutdown()
         super.onCleared()
+    }
+
+    companion object {
+        const val TIMEOUT_MS = 120_000L
+    }
+}
+
+/**
+ * Reads one SAF document through the engine. Cancellation cancels the provider call and closes the stream
+ * on a separate thread so a blocked read returns promptly.
+ */
+class DocumentReader(
+    private val resolver: ContentResolver,
+    private val closer: Executor,
+    private val lookup: DocumentScan.Lookup,
+) {
+    fun read(uri: Uri, job: ScanJob, maxBytes: Long): ScanReport {
+        val signal = CancellationSignal()
+        val stream = AtomicReference<InputStream?>(null)
+        job.onCancel {
+            closer.execute {
+                runCatching { signal.cancel() }
+                runCatching { stream.getAndSet(null)?.close() }
+            }
+        }
+        val opener = DocumentScan.Opener {
+            val fd = resolver.openFileDescriptor(uri, "r", signal) ?: return@Opener null
+            ParcelFileDescriptor.AutoCloseInputStream(fd).also { opened ->
+                stream.set(opened)
+                if (job.isCancelled) runCatching { stream.getAndSet(null)?.close() }
+            }
+        }
+        return DocumentScan.run(opener, lookup, { job.isCancelled }, maxBytes)
+    }
+}
+
+class SavedStateStore(private val handle: SavedStateHandle) : StateStore {
+    override fun get(key: String): Any? = handle.get<Any?>(key)
+    override fun set(key: String, value: Any?) {
+        handle[key] = value
+    }
+}
+
+class HandlerUiThread(private val handler: Handler) : UiThread {
+    override fun post(task: Runnable) {
+        handler.post(task)
+    }
+
+    override fun postDelayed(task: Runnable, delayMs: Long) {
+        handler.postDelayed(task, delayMs)
+    }
+
+    override fun remove(task: Runnable) {
+        handler.removeCallbacks(task)
     }
 }
