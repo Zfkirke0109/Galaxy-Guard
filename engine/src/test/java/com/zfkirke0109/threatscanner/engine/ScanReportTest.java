@@ -1,0 +1,128 @@
+package com.zfkirke0109.threatscanner.engine;
+
+import static com.zfkirke0109.threatscanner.engine.Check.equal;
+import static com.zfkirke0109.threatscanner.engine.Check.fails;
+import static com.zfkirke0109.threatscanner.engine.Check.that;
+
+import com.zfkirke0109.threatscanner.engine.report.Coverage;
+import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity;
+import com.zfkirke0109.threatscanner.engine.report.DocumentScan;
+import com.zfkirke0109.threatscanner.engine.report.Reason;
+import com.zfkirke0109.threatscanner.engine.report.ScanReport;
+import com.zfkirke0109.threatscanner.engine.report.Verdict;
+import java.io.ByteArrayInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class ScanReportTest {
+    private static final DatabaseIdentity DB =
+        new DatabaseIdentity("echap", "426156175adc84af7fbdd41486c046f9ecb40436", "2026-10-20T19:19:33Z", 3228, 1);
+    private static final String ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    private static DocumentScan.Opener text(String value) {
+        return () -> new ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static DocumentScan.Lookup listing(boolean listed, AtomicInteger calls) {
+        return digest -> {
+            calls.incrementAndGet();
+            return new DocumentScan.LookupResult(listed, DB);
+        };
+    }
+
+    private static ScanReport run(DocumentScan.Opener opener, AtomicInteger calls, long limit) {
+        return DocumentScan.run(opener, listing(false, calls), () -> false, limit);
+    }
+
+    public static void testCompleteVerdicts() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        ScanReport marker = run(text("Android Threat Scanner benign self-test v1\n"), calls, 1024);
+        equal(Verdict.SELF_TEST, marker.verdict, "marker verdict");
+        equal(Coverage.COMPLETE, marker.coverage, "marker coverage");
+        equal(DigestScanner.SELF_TEST, marker.sha256, "marker digest");
+        equal(43L, marker.bytesRead, "marker byte count");
+        that(marker.evidence.size() == 1 && marker.evidence.get(0).source.equals("project-self-test"), "marker evidence");
+
+        ScanReport listed = DocumentScan.run(text("abc"), listing(true, calls), () -> false, 3);
+        equal(Verdict.REVIEW, listed.verdict, "listed digest is review-level");
+        equal("echap", listed.evidence.get(0).source, "listed evidence source");
+        equal("surveillance-associated", listed.evidence.get(0).category, "listed evidence category");
+        equal(ABC, listed.sha256, "listed digest");
+
+        ScanReport clean = run(text("abc"), calls, 3);
+        equal(Verdict.NO_KNOWN_MATCH, clean.verdict, "no match");
+        equal(null, clean.reason, "complete scans have no reason");
+        that(clean.evidence.isEmpty(), "no evidence for no match");
+        equal(DB, clean.database, "database identity is stamped");
+    }
+
+    public static void testEachFailureHasItsOwnReasonAndNoDigest() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        InputStream stalled = new ByteArrayInputStream(new byte[3]) {
+            @Override public int read(byte[] b, int off, int len) { return 0; }
+        };
+        InputStream broken = new InputStream() {
+            @Override public int read() throws IOException { throw new IOException("provider failed"); }
+        };
+        InputStream revoked = new InputStream() {
+            @Override public int read() { throw new SecurityException("grant revoked"); }
+        };
+        Object[][] cases = {
+            {text("abcd"), Reason.OVERSIZE},
+            {(DocumentScan.Opener) () -> stalled, Reason.STALLED},
+            {(DocumentScan.Opener) () -> broken, Reason.READ_ERROR},
+            {(DocumentScan.Opener) () -> revoked, Reason.ACCESS_DENIED},
+            {(DocumentScan.Opener) () -> { throw new SecurityException("no grant"); }, Reason.ACCESS_DENIED},
+            {(DocumentScan.Opener) () -> { throw new FileNotFoundException("gone"); }, Reason.UNAVAILABLE},
+            {(DocumentScan.Opener) () -> null, Reason.UNAVAILABLE},
+        };
+        for (Object[] item : cases) {
+            ScanReport report = run((DocumentScan.Opener) item[0], calls, 3);
+            equal(item[1], report.reason, "reason");
+            equal(Coverage.INCOMPLETE, report.coverage, "incomplete coverage for " + item[1]);
+            equal(Verdict.NONE, report.verdict, "no verdict for " + item[1]);
+            equal(null, report.sha256, "no digest for " + item[1]);
+        }
+        equal(0, calls.get(), "no prefix digest reaches the lookup");
+    }
+
+    public static void testCancellationDiscardsFinishedDigest() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicBoolean cancelled = new AtomicBoolean();
+        DocumentScan.Opener cancelsAtEof = () -> new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8)) {
+            @Override public synchronized int read(byte[] b, int off, int len) {
+                int n = super.read(b, off, len);
+                if (n < 0) cancelled.set(true);
+                return n;
+            }
+        };
+        ScanReport report = DocumentScan.run(cancelsAtEof, listing(true, calls), cancelled::get, 3);
+        equal(Reason.CANCELLED, report.reason, "cancel at EOF");
+        equal(null, report.sha256, "cancelled digest discarded");
+        equal(0, calls.get(), "cancelled scan never looks up");
+        ScanReport early = DocumentScan.run(text("abc"), listing(true, calls), () -> true, 3);
+        equal(Reason.CANCELLED, early.reason, "cancel before first read");
+    }
+
+    public static void testDatabaseFailureHasNoVerdict() throws Exception {
+        DocumentScan.Lookup failing = digest -> { throw new IllegalStateException("checksum mismatch"); };
+        ScanReport report = DocumentScan.run(text("abc"), failing, () -> false, 3);
+        equal(Reason.DATABASE_UNAVAILABLE, report.reason, "database failure reason");
+        equal(Verdict.NONE, report.verdict, "no verdict without a database");
+        equal(null, report.sha256, "no digest without a verdict");
+        equal(null, report.database, "no database identity when it failed");
+    }
+
+    public static void testInvariantsRejectContradictoryReports() throws Exception {
+        fails(IllegalArgumentException.class, () -> ScanReport.complete(Verdict.NO_KNOWN_MATCH, "abc", 3, DB, java.util.List.of()));
+        fails(IllegalArgumentException.class, () -> ScanReport.complete(Verdict.NONE, ABC, 3, DB, java.util.List.of()));
+        fails(IllegalArgumentException.class, () -> ScanReport.complete(Verdict.REVIEW, ABC, 3, DB, java.util.List.of()));
+        fails(IllegalArgumentException.class, () -> ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, null, java.util.List.of()));
+        fails(NullPointerException.class, () -> ScanReport.incomplete(null, 0, DB));
+        equal(Reason.INTERRUPTED, ScanReport.incomplete(Reason.INTERRUPTED, 0, null).reason, "interrupted is representable");
+    }
+}

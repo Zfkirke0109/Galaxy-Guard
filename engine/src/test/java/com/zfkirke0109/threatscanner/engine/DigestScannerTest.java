@@ -50,5 +50,6 @@ public final class DigestScannerTest {
             @Override public int read(byte[] b, int offset, int length) { return 0; }
         };
         fails(IOException.class, () -> DigestScanner.hash(stalled, 3, () -> false));
+        fails(DigestScanner.Stalled.class, () -> DigestScanner.hash(stalled, 3, () -> false));
     }
 }

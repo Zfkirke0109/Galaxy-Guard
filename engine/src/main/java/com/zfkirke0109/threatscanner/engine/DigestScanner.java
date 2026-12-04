@@ -22,6 +22,11 @@ public final class DigestScanner {
         public SizeLimit() { super("Read limit exceeded"); }
     }
 
+    /** The provider returned zero bytes without reaching EOF. */
+    public static final class Stalled extends IOException {
+        public Stalled() { super("Provider returned an empty read without EOF"); }
+    }
+
     public static String hash(InputStream input, long maxBytes, BooleanSupplier cancelled)
             throws IOException {
         if (maxBytes < 0) throw new IllegalArgumentException("maxBytes must be nonnegative");
@@ -42,7 +47,7 @@ public final class DigestScanner {
             int request = remaining >= buffer.length ? buffer.length : (int) remaining + 1;
             int count = input.read(buffer, 0, request);
             if (count < 0) break;
-            if (count == 0) throw new IOException("Provider returned an empty read without EOF");
+            if (count == 0) throw new Stalled();
             if (count > maxBytes - total) throw new SizeLimit();
             total += count;
             digest.update(buffer, 0, count);
