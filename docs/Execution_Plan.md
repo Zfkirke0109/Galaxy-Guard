@@ -87,7 +87,7 @@ Design rules carried from the contracts:
 
 | Channel | Permissions in merged manifest | Added by |
 |---|---|---|
-| `base` (default, 01–05) | none | — |
+| `base` (default, 01–05) | `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` only: an app-private, signature-level permission, not a runtime or user-visible one. Verified in the debug merged manifest at commit c2ce67f. | `androidx.core:core:1.18.0` (used by `ContextCompat.registerReceiver` on older releases) |
 | `base` + updates (06–07) | `INTERNET`, plus WorkManager's merged `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE` | Update client, WorkManager library |
 | `inventory` flavor (08, optional) | above + `QUERY_ALL_PACKAGES` | Separate manifest, Play declaration required |
 
