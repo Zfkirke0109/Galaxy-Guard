@@ -1,0 +1,237 @@
+# Android Threat Scanner | Execution plan
+
+**Mode:** PLAN_THEN_BUILD. **Written:** 2026-12-04, before code changes, from the handoff snapshot (local commit `3e7bed9`). **Baseline:** `docs/Implementation_Plan.md` issues 01–14. **Authoritative contracts:** `docs/Detection_and_Accuracy.md`, `docs/Daily_Updates.md`, `docs/Android_and_Release.md`. This plan adds the execution detail those documents leave open. Where the two disagree, the contract documents win and the conflict is recorded under *Rulings* in `docs/Status.md`.
+
+Evidence tags used below and in `docs/Status.md`: **[host]** Linux build runner, **[emulator]** Android Emulator, **[device]** physical phone, **[corpus]** independent labeled evaluation. A claim carries only the tag of the environment that produced it.
+
+## 1. Inventory at handoff
+
+| Area | Implemented | Verified at handoff | Planned | External dependency |
+|---|---|---|---|---|
+| Android picker + single document scan | `MainActivity`, `ScanViewModel`, `SeedIndex`: SAF `OpenDocument`, 64 KiB streamed SHA-256, 256 MiB cap, 120 s timeout, cancel, interrupted flag | Not built, never run | Typed report, distinct coverage states, resumable state (02) | Android SDK 37, emulator or device |
+| Portable digest engine | `engine/…/DigestScanner.java` | 12 self-test checks [host] | `ScanReport`, policy, signer sets, archive reader (02, 09–11) | — |
+| Seed data | `seed/indicators.sqlite`, `seed/echap.sha256`, `seed/provenance.json` (3,228 hashes, rev `4261561…`) | Integrity, FK, index plan, digests [host] | App-created evidence store with generations (05) | Upstream CSV for replay |
+| Publisher | `publisher/build_feed.py` metadata-only candidate builder, `schema.sql` | 6 unit tests with fake transport [host] | Source ledger, poll record, diffs, gates, withdrawals (04); catalog + TUF signing (06) | Upstream availability; production signers |
+| Host tools | `tools/scan.py`, `tools/evaluate.py`, `tools/verify.py` | 23 Python tests [host] | Report parity (02), cohorts/bootstrap/leakage (12) | Licensed corpus (12) |
+| Build/CI | Gradle 9.5.0 wrapper, AGP 9.3.0, `android.yml`, `daily-candidate.yml` | Wrapper/distribution checksums, YAML parse [host] | Fixes found in §3; dependency verification, SBOM, reproducibility (14) | Authorized GitHub repository to run workflows |
+| Updates | None in app | — | tough-based client, signed feed, WorkManager (03, 06, 07) | Production host and TUF keys |
+| Installed apps, APK identity, archives | None | — | 08, 09, 11 | Benign multi-key test APKs (generated locally) |
+| Accuracy | Wilson-interval calculator, synthetic example | Arithmetic tests [host] | Evaluation harness (12) | Independent partner corpus |
+
+Preserved unchanged unless a ruling says otherwise: the SAF picker flow, Java digest engine API, Python publisher entry points, SQLite seed bytes, both harmless fixtures, the host test suite, the checked-in Gradle wrapper and both workflows.
+
+## 2. Execution environment for this session
+
+| Resource | State observed 2026-12-04 | Consequence |
+|---|---|---|
+| Python 3.13.18, OpenJDK 21.0.13.1 with `javac` | Present | `tools/verify.py` uses `javac --release 17`. JDK 17 is not installed; CI uses JDK 17. |
+| Android SDK | Installed this session: cmdline-tools 24.0, platform-tools 37.0.3, `platforms;android-37.0` r2, build-tools 36.0.0 and 37.0.0, emulator 37.3.10, `system-images;android-37.0;google_apis;x86_64` r8 | Android builds possible [host] |
+| Hardware virtualization | No `/dev/kvm`, no `vmx`/`svm` | Emulator only under forced TCG (`ANDROID_I_WANT_MY_TCG=yes`), slow. No performance claims from it. |
+| Physical S26 Ultra | No Remote Control computer listed; Desktop Commander device offline ~97 days; DroidBridge MCP returned 503 | Issue 13 physical tests blocked this session |
+| Network | Google Maven, Maven Central (rate limited, 429 bursts), Gradle, PyPI, crates.io, `raw.githubusercontent.com` reachable. `github.com` and `api.github.com` denied by session policy (403) | `build_feed.py --latest` cannot resolve upstream commits here. Pinned-revision CSV fetch from `raw.githubusercontent.com` works. |
+
+## 3. Primary-source verification of changing rules
+
+| Rule | Source checked 2026-12-04 | Finding | Plan action |
+|---|---|---|---|
+| AGP 9.3 toolchain | AGP 9.3.0 release notes (developer.android.com/build/releases/agp-9-3-0-release-notes) | Max API 37. Gradle min/default 9.5.0. Build Tools 36.0.0. JDK 17. Default NDK 28.2.13676358. | Keep baseline. |
+| AGP 9.3 patch fixes | Same page, fixed-issues list | 9.3.2 fixes “AGP 9.3 lint crashes on JDK 17 — NoSuchMethodError: java.util.List.removeLast()” (#522845800). 9.3.3 fixes R8 non-deterministic output (#554586985) and invalid-dex launch crashes (#485558707). | Bump 9.3.0 → 9.3.3 (patch only; same Gradle/BT/JDK). The CI recipe runs `lintDebug` on JDK 17. |
+| Latest AGP | Google Maven metadata | Stable 9.5.3; 9.3.3 available | Stay on 9.3.x. A minor-version bump is a maintainer decision. |
+| Android 17 compile/target | developer.android.com/about/versions/17/setup-sdk | `compileSdk = 37`, `targetSdk = 37`. | Unchanged. |
+| SDK package names | Google SDK repository `repository2-3.xml`; `sdkmanager` run | API 37 ships as `platforms;android-37.0` (also `37.1`, `37.2`). `sdkmanager "platforms;android-37"` prints “Package platforms/android-37 not found.” and exits 0. | Fix `android.yml`, README and the Android guide to `platforms;android-37.0`. |
+| Gradle 9 test discovery | Observed `:engine:check` failure | Gradle 9.5 fails a `Test` task that has sources but discovers no tests. The engine uses a dependency-free `main()` self-test. | Disable the empty JUnit task explicitly. `engineSelfTest` remains the engine gate. |
+| Play target API | support.google.com/googleplay/android-developer/answer/11926878 | From 2026-08-31 new apps and updates must target API 36+. | `targetSdk = 37` satisfies it. |
+| Package visibility | support.google.com/googleplay/android-developer/answer/10158779 | `QUERY_ALL_PACKAGES` permitted uses include antivirus apps, subject to the Permissions Declaration Form. Core purpose must require broad visibility. | Keep it out of the base manifest. Add only in a separate reviewed `inventory` flavor (08). |
+| Android developer verification | developer.android.com/developer-verification | Protections began 2026-09-30 in Brazil, Indonesia, Singapore and Thailand on certified devices; global rollout 2027. Open-source registry path exists. | Maintainer decision before any public APK distribution (14). |
+| TUF client candidates | crates.io, PyPI, Maven Central | `tough` 0.24.0 (2026-07-10, MIT OR Apache-2.0) always depends on `aws-lc-rs`, `rustls`, `tokio`. python-tuf 7.0.1 (2026-09-02, needs `securesystemslib~=1.0`, `urllib3~=2.0`). sigstore-java 2.4.0 embeds a TUF client but ships gRPC, netty-shaded, OAuth/Jetty and protobuf at runtime and no standalone TUF artifact. | Spike `tough` via JNI (03). python-tuf for the publisher and as the reference verifier of test vectors. |
+| AndroidX | Google Maven metadata | activity 1.13.0, lifecycle 2.11.1, core 1.19.1, work 2.12.0, test core/runner 1.7.0, ext-junit 1.3.0, espresso 3.7.0, uiautomator 2.4.1, apksig 9.3.3 | Add only what an issue needs. Keep existing pins unless a fix requires a bump. |
+
+## 4. Architecture
+
+```
+app (Kotlin, Android)         engine (Java 17, no dependencies)        publisher (Python 3.10+)
+├─ MainActivity / ScanViewModel ── DocumentScan → ScanReport          ├─ build_feed.py   candidates, poll, diff, gates
+├─ ui/ReportText (localized)    ├─ DigestScanner                      ├─ sources.json     source registry
+├─ data/EvidenceStore            ├─ report/ Verdict, Coverage, ...     ├─ withdrawals.json
+│   GenerationImporter, schema   ├─ identity/ SignerSet               └─ release/ build_catalog.py (catalog + TUF)
+├─ updates/ TrustedRepository ──── native/tuf-bridge (Rust, tough, JNI)    tuf_vectors.py (test vectors)
+│   UpdateRepository, Worker     ├─ policy/ EvidencePolicy, rules     tools/ scan.py, evaluate.py, verify.py
+├─ packages/ InstalledArtifacts  └─ archive/ ArchiveReader            tests/ host suite
+└─ files/ TreeScanner
+```
+
+Design rules carried from the contracts:
+
+1. **Single decision point.** The engine maps evidence plus coverage to a `ScanReport`. Kotlin renders it and never re-decides a verdict. `tools/scan.py` emits the same field names for parity tests.
+2. **Coverage is independent of verdict.** An incomplete whole-file read never has a digest verdict, and no prefix digest reaches a lookup. A finding with partial coverage keeps both.
+3. **Data is data.** Provider names, MIME types, file names, manifest text, rule labels and upstream rows are never executed or used as format proof. Downloaded rules select only bounded operations compiled into the app.
+4. **One writer.** Imports and activations pass through one in-process coordinator. The activation transaction checks generation and digest, so a replay from another process is a no-op.
+5. **Readers pin a generation.** A scan reads the active generation ID once and queries only that generation until it completes.
+6. **Updates fail closed.** Until issue 06 passes with a configured root, the update path is compiled behind `BuildConfig.UPDATES_ENABLED=false`. Release builds keep it false until the maintainer supplies production trust roots.
+
+## 5. Data contracts
+
+| Contract | Version | Producer → consumer | Key fields and invariants |
+|---|---|---|---|
+| `ScanReport` | 1 | engine → app UI, `tools/scan.py` JSON | `verdict` ∈ {SELF_TEST, REVIEW, HIGH_CONFIDENCE, NO_KNOWN_MATCH, NONE}; `coverage` ∈ {COMPLETE, PARTIAL, INCOMPLETE}; `reason` (INCOMPLETE/PARTIAL only) ∈ {CANCELLED, TIMED_OUT, OVERSIZE, ACCESS_DENIED, READ_ERROR, STALLED, UNAVAILABLE, DATABASE_UNAVAILABLE, INTERRUPTED}; `sha256` only when COMPLETE; `database` {source, revision, source_date, count, generation}; `evidence` [{source, evidence_id, strength, category}]. NO_KNOWN_MATCH requires COMPLETE. |
+| Canonical hash list | 1 (existing) | publisher → seed/app | Lowercase 64-hex, sorted, unique, LF-terminated ASCII. Identity = SHA-256 of bytes + source revision. |
+| `sources.json` | 1 | maintainer → publisher | Per source: id, terms URL, review date, scope, auth, redistribution evidence, attribution template, budgets (bytes, rows, seconds), parser version, independence group, enabled flag, revocation channel. Disabled by default except `echap`. |
+| `poll.json` | 1 | publisher → reviewers | `state` ∈ {changed, unchanged, failed}; `source_revision`, `source_commit_utc`, `checked_at_utc`, `candidate`, `gates`. An unchanged poll keeps the original revision and date. A failed poll keeps the last good revision and creates no candidate. |
+| `diff.json` | 1 | publisher → reviewers | Added/removed digests vs last **promoted** set; `review_required` with reasons: empty, invalid, removals > 5 %, count change > 25 %, new source. |
+| `withdrawals.json` | 1 | reviewers → publisher | `{source, sha256, reason, reviewer, time}`. Withdraws only that record from that source. Another source's record for the same digest survives. |
+| `catalog.json` | 1 | publisher → client (TUF target) | schema, generation (monotonic int), min_reader, data_as_of, sources [{id, revision, commit_utc, license, attribution}], counts, target names + SHA-256 of each record file, category policy. Equal generation + equal digest is a no-op. Lower generation, or equal generation with different content, is rejected. |
+| Evidence store schema | 2 | app migrations | Tables per Detection contract: `source`, `generation`, `artifact_evidence`, `withdrawal`, `active_generation` (single row), later `package_identity`, `review_rule`, `local_exception`. v1 seed imported as generation 1 at first start after verifying provenance digests. |
+| Evaluation CSV | 2 | partner → `tools/evaluate.py` | v1 columns plus optional `category`, `cohort`, `independence_group`, `artifact_type`, `hash_known` (known vs unseen slice). |
+
+## 6. Android permissions and channels
+
+| Channel | Permissions in merged manifest | Added by |
+|---|---|---|
+| `base` (default, 01–05) | none | — |
+| `base` + updates (06–07) | `INTERNET`, plus WorkManager's merged `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE` | Update client, WorkManager library |
+| `inventory` flavor (08, optional) | above + `QUERY_ALL_PACKAGES` | Separate manifest, Play declaration required |
+
+A host test parses each variant's merged manifest and compares permissions with this allowlist. No channel requests all-files access, accessibility, VPN, device admin or notification-listener access.
+
+## 7. Cross-cutting policies
+
+- **Upstream licenses.** Échap data stays CC BY 4.0 with attribution in app, NOTICE, provenance and every derived target. A new source is admitted only after `sources.json` records verified redistribution terms. MalwareBazaar, URLhaus, ThreatFox and VirusTotal stay disabled.
+- **Update trust.** Per `docs/Daily_Updates.md` §3–7. The client embeds a root, persists trusted metadata, enforces thresholds, expiry, rollback/high-water and length/hash checks. An HTTPS checksum alone never authenticates data.
+- **Migrations.** Every schema change is a versioned migration with a test that starts from the previous shipped schema. A failed import leaves the previous active generation untouched.
+- **Concurrency.** Single reader executor for document scans with job tokens. A cancelled or superseded job can never publish. Update work uses unique WorkManager names plus the single-writer coordinator.
+- **False positives.** Échap matches are review-level. High confidence requires independently reviewed, in-scope evidence and the policy table (10). Corrections ship as a higher signed generation with withdrawals. A user exception is scoped to an exact hash or package/signer/version and may expire.
+- **Test data.** Only project-created harmless files: the two text fixtures, generated benign ZIPs, APKs signed with disposable test keys, synthetic evaluation rows. No live samples are acquired, stored or executed in development, CI or device tests.
+- **Privacy.** No analytics, uploads or persistent file inventory. Saved UI state holds verdict, coverage and digest only; never URIs or contents. A future false-positive report previews fields and shares only by explicit user action.
+
+## 8. Issue plans
+
+Each step is one commit on local branch `work/execution`. “Failing test” names the test written first and observed failing.
+
+### Issue 01 · Establish the baseline (depends on —)
+
+**User journey.** A developer extracts the ZIP, runs host verification, builds the debug APK, installs it on an API 37 target and picks both fixtures.
+
+| Step | Change | Failing test first | Command |
+|---|---|---|---|
+| 01.1 | Record environment, verify `SHA256SUMS`, wrapper and distribution checksums | — (evidence only) | `sha256sum -c SHA256SUMS`, `python3 tools/verify.py` |
+| 01.2 | Disable the empty JUnit `:engine:test` and keep `engineSelfTest` in `check`. Add a host test that every engine `*Test.java` is registered with the self-test runner. | `./gradlew :engine:check` fails: “test task did not discover any tests” | `./gradlew :engine:check` |
+| 01.3 | AGP 9.3.0 → 9.3.3 | AGP 9.3.0 `lintDebug` on JDK 17 → `NoSuchMethodError List.removeLast()` (reproduce if a JDK 17 is available, else cite release note) | `./gradlew :app:lintDebug` |
+| 01.4 | Fix SDK package ID in `android.yml`, README and the Android guide | `sdkmanager "platforms;android-37"` → not found | `sdkmanager "platforms;android-37.0" "build-tools;36.0.0"` |
+| 01.5 | Build and record APK digest, `aapt2 dump badging`, merged-manifest permissions, lint counts | — | `./gradlew :engine:check :app:assembleDebug :app:lintDebug` |
+| 01.6 | Install on API 37 target, cold launch, pick both fixtures | — | `adb install -r`, `am start -W`, UI automation through the system picker |
+
+**Artifacts.** `app/build/outputs/apk/debug/app-debug.apk` and its SHA-256, lint report, `docs/evidence/01-*.txt`. **Acceptance.** verify exit 0 (23 Python + engine checks), Gradle exit 0, APK exists with recorded digest, lint 0 errors, `am start -W` reports `Status: ok`, self-test fixture shows the marker text, ordinary fixture shows “No known match”. **Exit.** Status entry with commands and counts. **External.** Running `android.yml` on GitHub needs an authorized repository (maintainer).
+
+### Issue 02 · Finish the single-file scan (depends on 01)
+
+**User journey.** Choose a file → progress with Cancel → result with verdict, coverage, full digest, database revision and date. Rotating keeps the scan. Leaving and returning after process death shows “interrupted”. A cancelled, timed-out, oversize, revoked or stalled read shows its own message and no digest.
+
+| Step | Change | Failing test first |
+|---|---|---|
+| 02.1 | Engine `report/` types (`Verdict`, `Coverage`, `Reason`, `DatabaseIdentity`, `ScanReport`) and `DocumentScan.run(opener, lookup, cancelled, limit)`. `DigestScanner.Stalled` typed exception for zero-length reads. | `ScanReportTest`: each failure class maps to its own reason; INCOMPLETE has no digest; lookup is never called after a failed read |
+| 02.2 | `tools/scan.py` emits `verdict`/`coverage`/`reason` alongside the existing `outcome` | `test_report_parity_fields` |
+| 02.3 | `ScanController` (pure Kotlin state machine: job tokens, timeout, cancel, saved state keys) used by `ScanViewModel`; localized `ReportText` | `ScanControllerTest` (JVM): a superseded or cancelled job cannot publish; timeout → TIMED_OUT; saved busy → INTERRUPTED; saved result restored |
+| 02.4 | Instrumented `DocumentScanTest` with a throttled test `ContentProvider`, revocation (provider throws `SecurityException` mid-read), activity recreation | runs on API 37 emulator |
+
+**Commands.** `python3 tools/verify.py`, `./gradlew :engine:check :app:testDebugUnitTest :app:assembleDebug :app:lintDebug`, `./gradlew :app:connectedDebugAndroidTest` (emulator). **Acceptance.** Seven distinct terminal states rendered (marker, listed, no match, and incomplete for cancelled, timed out, oversize, access denied, read error, stalled). No digest or verdict on incomplete. Old jobs cannot replace newer results. **Exit (milestone).** Installable offline single-document scanner.
+
+### Issue 03 · Update trust root (depends on 01)
+
+**User journey.** None visible. Online activation stays disabled until 06.
+
+| Step | Change | Failing test first |
+|---|---|---|
+| 03.1 | `publisher/release/tuf_vectors.py` (python-tuf Metadata API) generates a disposable repository and named vectors: valid; target signed by wrong role; expired timestamp; timestamp rollback; snapshot/targets mix-and-match; root 1→2→3 rotation with old-threshold and new-threshold failures; unlisted target; length mismatch; hash mismatch | `test_vectors_match_reference`: python-tuf `ngclient.Updater` accepts only the valid cases |
+| 03.2 | `native/tuf-bridge` Rust `cdylib` on `tough` 0.24.0 without default features. One JNI entry point: refresh metadata and fetch one target with byte caps through a Kotlin-supplied fetch callback. | Host JVM test loads the x86_64 Linux build and runs every vector |
+| 03.3 | Persistence: two JVM launches share the datastore; rollback after restart is rejected | `RestartRollbackTest` |
+| 03.4 | Cross-build `arm64-v8a` and `x86_64` with NDK 28.2.13676358; check 16 KiB `LOAD` alignment; record `.so` sizes | `readelf` alignment check script |
+| 03.5 | `docs/Update_Client_Decision.md`: selected library, version, license, supported spec features, results, ABIs, size, memory, rejected alternatives | — |
+
+**Acceptance.** python-tuf reference and the tough bridge give identical accept/reject results for every vector, before and after restart; Android `.so` files are 16 KiB aligned. **Device.** API 28/37 runs require an emulator or device; blocked if unavailable. **Exit.** Decision record; activation flag stays off if any vector disagrees.
+
+### Issue 04 · Reproduce intelligence candidates (depends on 01)
+
+**User journey.** A reviewer reads `poll.json` and `diff.json` for each daily run and promotes only gated candidates.
+
+| Step | Change | Failing test first |
+|---|---|---|
+| 04.1 | `publisher/sources.json` registry and loader with schema validation | `test_source_registry_rejects_unapproved_source` |
+| 04.2 | `poll.json` with changed/unchanged/failed; unchanged keeps the original revision; failure leaves no candidate | `test_unchanged_source_records_successful_poll` |
+| 04.3 | `--promoted DIR` baseline (default `seed/`), `diff.json`, review gates | `test_source_rollback_and_withdrawal` (changed revision, stable revision, unreachable source, single-record withdrawal with expected counts) |
+| 04.4 | `withdrawals.json` applied before candidate output, recorded in provenance | same test |
+| 04.5 | Live replay of the pinned revision from `raw.githubusercontent.com`; raw and canonical digests must equal `seed/provenance.json` | `python3 publisher/build_feed.py --csv … --revision 4261561… --source-date 2026-10-20T19:19:33Z --out …` |
+
+**Acceptance.** Same source replayed twice gives identical canonical bytes; empty, malformed or sharply shrunken input cannot reach signing. **Exit.** Candidate artifacts reproducible from pinned inputs.
+
+### Issue 05 · Production evidence store (depends on 02, 04)
+
+| Step | Change | Failing test first |
+|---|---|---|
+| 05.1 | Schema v2 migrations, `EvidenceStore` (prepared statements, generation-scoped lookups by file hash) | `GenerationMigrationTest`: v1 seed → v2 generation 1 with 3,228 rows and identical canonical digest |
+| 05.2 | `GenerationImporter`: stage → validate count/digest/integrity → activate in one transaction | Kill (exception or process exit) midway; previous generation and index still answer |
+| 05.3 | Withdrawals, multi-source evidence, reader pinning | Alternate source survives a source-specific withdrawal; a scan started before activation sees one generation |
+| 05.4 | App switches lookups from `SeedIndex` to `EvidenceStore` | `DocumentScanTest` still green |
+
+**Acceptance.** All of the above on Android SQLite (Robolectric or emulator). Low-space handling: import refuses when free space is below a reserve and keeps the active generation.
+
+### Issue 06 · Signed feed locally (depends on 03, 04, 05)
+
+Steps: 06.1 `publisher/release/build_catalog.py` builds `catalog.json` + record targets and signs with python-tuf using ephemeral keys in a temp directory; 06.2 local HTTP test server; 06.3 `UpdateRepository` returning `Activated`, `AlreadyCurrent`, `Deferred` or a typed error; 06.4 `SignedUpdateRoundTripTest`: test indicator absent in A, present in B, removed in C; tampered B rejected while readers keep A; replay of B idempotent; older generation and equal-generation/different-content rejected; interrupted retry recovers. **Acceptance.** Round trip passes against the real bridge and Android SQLite. Test keys never leave the temp directory; release builds cannot reach the test root.
+
+### Issue 07 · Daily checks and manual refresh (depends on 06)
+
+Steps: 07.1 `UpdateScheduler` unique periodic work (24 h, network constraint, optional unmetered preference, exponential backoff with cap); 07.2 `UpdateWorker` and “Update now” through the same coordinator; 07.3 status screen with last attempt, last verified check, active generation, upstream date and next eligible window; 07.4 `UpdateWorkerConcurrencyTest` (work-testing). **Acceptance.** Manual + periodic together activate at most once; offline keeps the last dataset with its date; 72 h without verification shows a warning. **Exit (milestone).** End-to-end signed daily update demonstrated locally.
+
+### Issue 08 · Installed apps within declared scope (depends on 02, 05)
+
+Steps: 08.1 `InstalledArtifactSource` (visible packages of the current user; base + `splitSourceDirs`; version code and `lastUpdateTime` snapshot before/after); 08.2 scope summary (visible count, filtered/other-profile limits); 08.3 optional `inventory` flavor with `QUERY_ALL_PACKAGES`; 08.4 merged-manifest allowlist test. **Failing tests.** `SplitInventoryTest` (benign split-only fixture → split-specific result), package-changed-mid-scan → one retry then “changed”. **Acceptance.** No invented coverage for invisible or unreadable apps.
+
+### Issue 09 · Trustworthy APK identity (depends on 05, 08)
+
+Steps: 09.1 engine `SignerSet` canonical encoding (`ats-signerset-v1`, sorted unique SHA-256 of DER certificates); 09.2 standalone APK verification with Google `apksig` for platforms 28–37; 09.3 installed apps via `SigningInfo` (current set, rotation history, multiple signers kept separate); 09.4 generated benign APKs signed with disposable keys: good, corrupted, unsigned, rotated (v3 lineage), two-signer, mismatched split. **Failing test.** `SignerIdentityTest` expects the reference decision for each. **Acceptance.** Name, old certificate or shared signer alone never yields a confirmed identity.
+
+### Issue 10 · Detection beyond the seed (depends on 05, 09)
+
+Steps: 10.1 engine `EvidencePolicy` decision table; 10.2 versioned declarative rules in `rules/` with eligibility, source group, scope, evidence ID, severity, explanation, expiry; allowlisted interpreter; 10.3 categories (surveillance/watchware, PUA, test marker, confirmed malware) kept distinct. **Failing test.** `EvidencePolicyTableTest` covering strong evidence, conflicting sources, exclusions, allowlist scope, withdrawals, and that a lone permission, copied name or duplicated upstream report cannot reach HIGH_CONFIDENCE. **External.** Real new malware entries need reviewed, redistributable evidence (maintainer).
+
+### Issue 11 · Archives, coverage and user actions (depends on 02, 05, 10)
+
+Steps: 11.1 engine `ArchiveReader`: bounded central-directory ZIP/APK parser (2,000 members, one nested level, 32 MiB/member, 128 MiB total, 100:1 ratio after 1 MiB, 30 s budget, STORE/DEFLATE only) with explicit events for duplicates, ambiguous names, encryption, unsupported methods, symlinks and budgets; 11.2 `TreeScanner` for SAF folders; 11.3 evidence-details screen, system App Info action, false-positive report preview. **Failing tests.** `ArchiveBudgetTest` (benign nested, duplicate, encrypted, oversize, truncated), `ReviewActionTest` (match + skipped member survive rendering and export).
+
+### Issue 12 · Measure accuracy (depends on 07, 10, 11)
+
+Steps: 12.1 `evaluate.py` cohorts, categories, known/unseen slices, cluster bootstrap by independence group; 12.2 leakage audit (holdout hashes vs frozen feed and dev cohort); 12.3 `evaluation/dataset-card.md`, minimized results schema; 12.4 `EvaluationContractTest`. **Acceptance.** Tooling reconstructs denominators and intervals. **External.** A real blinded evaluation needs an independent licensed corpus; until then no accuracy figure is claimed and release status stays beta.
+
+### Issue 13 · Device and distribution validation (depends on 07–11)
+
+Steps: instrumentation suites from 02–11, performance harness (1/32/256 MiB, five warm and five cold runs, P50/P95, PSS, cancellation latency), accessibility checks, merged-manifest checks per channel. **Targets.** Emulators API 28, 30, 33, 37 and the stock S26 Ultra. **Blocked here.** No KVM (emulator only under slow TCG, no performance claims), no device connection.
+
+### Issue 14 · Open-source release preparation (depends on 12, 13)
+
+Steps: Gradle dependency verification metadata, dependency lock, SBOM, two isolated unsigned builds compared byte-for-byte, signing with a disposable test key and `apksigner verify --verbose --print-certs`, privacy/security/incident documents as templates, retraction drill using the local signed feed. **Maintainer decisions.** Repository, signing identity, TUF production roles, update host, distribution channels, developer verification, contacts.
+
+## 9. Technical assumptions (to verify during execution)
+
+1. AGP resolves `compileSdk = 37` to the installed `platforms/android-37.0`.
+2. AGP 9.3.3 is a drop-in patch for 9.3.0 with Gradle 9.5.0.
+3. `tough` 0.24.0 with `aws-lc-rs` cross-compiles for Android with NDK 28.2 and runs in a JVM through JNI on the host.
+4. Android SQLite transactions give atomic activation; Robolectric's native SQLite mode is representative enough for host tests, with emulator runs as confirmation.
+5. The TCG emulator can boot API 37 within the session, slowly. Functional results only.
+6. `raw.githubusercontent.com` serves the pinned `samples.csv` byte-identical to the handoff's raw digest.
+
+## 10. Maintainer decisions (not taken by this execution)
+
+1. Public repository name, hosting account and permission to run workflows.
+2. Android release signing identity and custody.
+3. Production TUF roles: root key holders and threshold, targets/snapshot/timestamp signers, signing service, metadata lifetimes.
+4. Production update host and its HTTPS base URL.
+5. Distribution channels (Play with `QUERY_ALL_PACKAGES` declaration, F-Droid, GitHub releases) and Android developer verification registration.
+6. Admission of any additional data source beyond Échap.
+7. Evaluation partner and corpus license.
+8. Privacy policy, security contact, incident owner, corrections endpoint.
+9. AGP minor-version upgrades beyond 9.3.x.
+10. Owner-device testing on the S26 Ultra (ADB attachment, installation, cleanup).
+
+## 11. Release operations and rollback
+
+Rollback of a local change is a revert commit on `work/execution`. Data rollback is a higher signed generation with withdrawals; downgrade protection stays intact. A test rollback consists of cancelling a scan or refresh, revoking a chosen folder grant, deleting only test staging, or publishing a corrective generation. Production key incidents follow `docs/Daily_Updates.md` incident drill and need a second maintainer.
