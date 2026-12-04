@@ -1,0 +1,1 @@
+Android Threat Scanner benign self-test v1

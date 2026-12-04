@@ -1,0 +1,16 @@
+{
+  "assessment": "listed",
+  "attribution": "Julien Voisin and Tek for Échap, and repository contributors",
+  "canonical_sha256": "3544e17a80e5a7b8e8432ddcd3f6eb5b2fa1830bd045fcf7f93e1cfbf14224c7",
+  "license": "CC-BY-4.0",
+  "raw_sha256": "15012b7c5746d90d3bcf49638569dc01eba5faff00ec64c7c803cbc79a54352f",
+  "revision": "426156175adc84af7fbdd41486c046f9ecb40436",
+  "rows_seen": 3228,
+  "schema": 1,
+  "source": "echap",
+  "source_commit_utc": "2026-10-20T19:19:33Z",
+  "sqlite_sha256": "3a2f7cd2ae119b771ad344c487607a3be1ba23e08156856a9b59ab46d510b22d",
+  "transformation": "Retained only the whole-file SHA256 column. Lowercased, deduplicated and sorted.",
+  "unique_hashes": 3228,
+  "upstream": "https://github.com/AssoEchap/stalkerware-indicators/blob/426156175adc84af7fbdd41486c046f9ecb40436/samples.csv"
+}

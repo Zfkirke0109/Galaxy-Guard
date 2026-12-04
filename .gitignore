@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+__pycache__/
+*.pyc
+*.jks
+*.keystore
+candidate/
+poll.json

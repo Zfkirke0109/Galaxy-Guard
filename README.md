@@ -1,0 +1,52 @@
+# Android Threat Scanner
+
+An open-source starting point for an Android malware scanner. Pick one file and the starter computes its SHA-256 locally, looks it up in an indexed SQLite database and explains the result. It ships with 3,228 exact-file indicators from Échap's surveillance-app research. The full development plan extends this into a multi-source scanner with signed daily updates, APK identity checks and independent accuracy evaluation.
+
+## Give it to Claude
+
+Extract the ZIP, open the `android-threat-scanner` folder in Claude Code and paste [the master prompt](prompts/Claude_Master_Prompt.md). The default is plan-then-build. The prompt also supports a planning-only pass. The execution plan and validation contracts are already in the repository.
+
+| What you need | File |
+|---|---|
+| Ordered issues, dependencies and acceptance tests | [Implementation plan](docs/Implementation_Plan.md) |
+| Detection policy, advanced database model and accuracy gates | [Detection and accuracy](docs/Detection_and_Accuracy.md) |
+| Daily builder, source admission and secure update design | [Daily updates](docs/Daily_Updates.md) |
+| Device matrix, Android limits, build and release steps | [Android engineering](docs/Android_and_Release.md) |
+| Observed validation results and outstanding checks | [Verification](docs/Verification.md) |
+| Next open issue | [Status](docs/Status.md) |
+
+## Run the starter
+
+The Python reference tools use the standard library. Host verification also compiles and runs the Java class used by the Android app. From the extracted project root:
+
+```sh
+python3 tools/verify.py
+python3 tools/scan.py fixtures/self-test.txt
+python3 tools/scan.py fixtures/ordinary.txt
+```
+
+The expected results are `TEST_MARKER` and `NO_KNOWN_MATCH`. To inspect a published digest without handling the file, use the metadata-only lookup:
+
+```sh
+python3 tools/scan.py --lookup 2f3bc9ebe8c249f0416f5b0367f34b4b8f6aaa7d351dc5b4912fe2558491b6b7
+```
+
+The expected result is `SOURCE_LISTED` with `digest_lookup_only` coverage. It identifies an exact upstream entry. It supplies no malware accuracy estimate.
+
+With JDK 17 and Android SDK 37 installed, build the development APK:
+
+```sh
+./gradlew :engine:check :app:assembleDebug :app:lintDebug
+```
+
+Open the debug app and choose either harmless fixture through Android's file picker. The starter's main manifest requests no permissions. Check the merged manifest when building a distribution variant. The expected APK path, CI recipe and stock S26 verification steps are in the Android guide.
+
+## What ships
+
+| Included now | Planned for release |
+|---|---|
+| Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation | Visible installed-app inventory, split APKs, signature verification and scoped rules |
+| Attributed, pinned SQLite seed and normalized hash list, metadata-only candidate builder and read-only daily GitHub workflow | Protected publisher, TUF verification, atomic refresh, manual and periodic mobile updates |
+| Host scanner, test corpus of harmless text, portable digest tests and metric calculator | Blinded evaluation, false-positive reporting and measured Android release claims |
+
+The target data in `seed/` retains CC BY 4.0. The project code is licensed under Apache-2.0. See [attribution](NOTICE), [data provenance](seed/provenance.json), [code license](LICENSE) and [data license](licenses/CC-BY-4.0.txt).

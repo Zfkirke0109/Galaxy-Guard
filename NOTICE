@@ -1,0 +1,9 @@
+Android Threat Scanner
+Original project code and documentation are licensed under Apache License 2.0.
+
+The SHA-256 indicator rows in seed/echap.sha256 and seed/indicators.sqlite are adapted from “Stalkerware Indicators of Compromise” by Julien Voisin and Tek for Échap and repository contributors. Source and change details are in seed/provenance.json. The underlying data is licensed under Creative Commons Attribution 4.0 International. The compilation retains only lowercase, sorted, unique whole-file hashes. A review label is supplied by this project. Échap does not endorse this project.
+https://github.com/AssoEchap/stalkerware-indicators
+https://creativecommons.org/licenses/by/4.0/
+
+The Gradle 9.5.0 wrapper scripts and wrapper JAR are from gradle/gradle. Their original notices and license text are retained. See LICENSE and the JAR's META-INF/LICENSE.
+https://github.com/gradle/gradle/tree/v9.5.0

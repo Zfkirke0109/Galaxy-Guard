@@ -1,0 +1,6 @@
+unit_id,truth,decision
+synthetic-a,malicious,high
+synthetic-b,malicious,review
+synthetic-c,benign,none
+synthetic-d,benign,incomplete
+synthetic-e,benign,review
