@@ -96,6 +96,116 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(item["database_source"], "echap")
 
 
+class FakeStream(io.RawIOBase):
+    """A provider stream whose read() result is scripted by the test."""
+    def __init__(self, read):
+        self._read = read
+
+    def readable(self):
+        return True
+
+    def read(self, size=-1):
+        return self._read(size)
+
+
+class ReportParityTests(unittest.TestCase):
+    """tools/scan.py reports the engine's ScanReport v1 (docs/Execution_Plan.md section 5) under `report`."""
+    ENGINE = ROOT / "engine/src/main/java/com/zfkirke0109/threatscanner/engine/report"
+
+    def engine_constants(self, name):
+        import re
+        text = (self.ENGINE / f"{name}.java").read_text(encoding="utf-8")
+        body = text[text.index("{", text.index("enum ")) + 1:]
+        body = re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)
+        body = re.split(r"[;}]", body, maxsplit=1)[0]
+        return {c.strip() for c in body.split(",") if c.strip()}
+
+    def seed_database(self):
+        meta = json.loads((ROOT / "seed/provenance.json").read_text(encoding="utf-8"))
+        return {"source": "echap", "revision": meta["revision"], "source_date": meta["source_commit_utc"],
+                "count": meta["unique_hashes"], "generation": 1}
+
+    def test_report_values_match_engine_enums(self):
+        self.assertLessEqual(set(scan.VERDICTS), self.engine_constants("Verdict"))
+        self.assertLessEqual(set(scan.COVERAGES), self.engine_constants("Coverage"))
+        self.assertLessEqual(set(scan.REASONS), self.engine_constants("Reason"))
+        self.assertIn("NO_KNOWN_MATCH", self.engine_constants("Verdict"))
+
+    def test_report_parity_fields(self):
+        fixture = ROOT / "fixtures/self-test.txt"
+        marker = scan.scan_file(fixture)
+        # Legacy fields keep their meaning; README and Verification examples stay valid.
+        self.assertEqual((marker["outcome"], marker["coverage"]), ("TEST_MARKER", "whole_file_hash"))
+        self.assertEqual(marker["report"], {
+            "schema": 1, "verdict": "SELF_TEST", "coverage": "COMPLETE", "reason": None,
+            "sha256": scan.MARKER, "bytes_read": fixture.stat().st_size, "database": self.seed_database(),
+            "evidence": [{"source": "project-self-test", "evidence_id": "self-test-v1",
+                          "strength": "exact-hash", "category": "test-marker"}]})
+        ordinary = scan.scan_file(ROOT / "fixtures/ordinary.txt")["report"]
+        self.assertEqual((ordinary["verdict"], ordinary["coverage"], ordinary["reason"], ordinary["evidence"]),
+                         ("NO_KNOWN_MATCH", "COMPLETE", None, []))
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "listed.bin"
+            sample.write_bytes(b"harmless listed fixture")
+            digest = hashlib.sha256(sample.read_bytes()).hexdigest()
+            build_feed.build(csv_bytes(digest), REV, DATE, Path(tmp) / "seed")
+            listed = scan.scan_file(sample, Path(tmp) / "seed")
+        self.assertEqual(listed["outcome"], "SOURCE_LISTED")
+        self.assertEqual(listed["report"], {
+            "schema": 1, "verdict": "REVIEW", "coverage": "COMPLETE", "reason": None, "sha256": digest,
+            "bytes_read": 23, "database": {"source": "echap", "revision": REV, "source_date": DATE,
+                                           "count": 1, "generation": 1},
+            "evidence": [{"source": "echap", "evidence_id": digest, "strength": "exact-hash",
+                          "category": "surveillance-associated"}]})
+
+    def test_stopped_reads_have_their_own_reason(self):
+        ordinary = ROOT / "fixtures/ordinary.txt"
+        with tempfile.TemporaryDirectory() as tmp:
+            damaged = Path(tmp) / "damaged"
+            damaged.mkdir()
+            (damaged / "provenance.json").write_bytes((ROOT / "seed/provenance.json").read_bytes())
+            (damaged / "indicators.sqlite").write_bytes(b"damaged fixture")
+            def failing(size):
+                raise OSError(5, "Input/output error")
+            cases = [
+                ("OVERSIZE", 5, lambda: scan.scan_file(ordinary, limit=4)),
+                ("UNAVAILABLE", 0, lambda: scan.scan_file(Path(tmp) / "missing")),
+                ("DATABASE_UNAVAILABLE", ordinary.stat().st_size, lambda: scan.scan_file(ordinary, damaged)),
+            ]
+            for reason, size, run in cases:
+                with self.subTest(reason=reason):
+                    self.assert_stopped(run(), reason, size)
+        scripted = [
+            ("ACCESS_DENIED", dict(side_effect=PermissionError(13, "Permission denied"))),
+            ("READ_ERROR", dict(return_value=FakeStream(failing))),
+            ("STALLED", dict(return_value=FakeStream(lambda size: None))),
+        ]
+        for reason, behaviour in scripted:
+            with self.subTest(reason=reason), patch.object(Path, "open", **behaviour):
+                self.assert_stopped(scan.scan_file(ordinary), reason, 0)
+
+    def assert_stopped(self, result, reason, bytes_read):
+        self.assertEqual(result["coverage"], "incomplete")
+        self.assertNotIn("outcome", result)
+        self.assertEqual(result["report"], {
+            "schema": 1, "verdict": "NONE", "coverage": "INCOMPLETE", "reason": reason, "sha256": None,
+            "bytes_read": bytes_read, "database": None, "evidence": []})
+
+    def test_cli_prints_the_report(self):
+        tool = [sys.executable, str(ROOT / "tools/scan.py")]
+        ok = subprocess.run(tool + [str(ROOT / "fixtures/ordinary.txt")], capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0)
+        self.assertEqual(json.loads(ok.stdout)["report"]["verdict"], "NO_KNOWN_MATCH")
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = subprocess.run(tool + [str(Path(tmp) / "missing")], capture_output=True, text=True)
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(json.loads(missing.stdout)["report"]["reason"], "UNAVAILABLE")
+        # A digest lookup reads no file, so it has no scan report.
+        lookup = subprocess.run(tool + ["--lookup", scan.MARKER], capture_output=True, text=True)
+        self.assertEqual(lookup.returncode, 0)
+        self.assertIsNone(json.loads(lookup.stdout)["report"])
+
+
 class PublisherTests(unittest.TestCase):
     def test_normalization(self):
         self.assertEqual(build_feed.normalize(csv_bytes(B, A.upper(), B)), ([A, B], 3))

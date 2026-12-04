@@ -129,7 +129,7 @@ Each step is one commit on local branch `work/execution`. “Failing test” nam
 | Step | Change | Failing test first |
 |---|---|---|
 | 02.1 | Engine `report/` types (`Verdict`, `Coverage`, `Reason`, `DatabaseIdentity`, `ScanReport`) and `DocumentScan.run(opener, lookup, cancelled, limit)`. `DigestScanner.Stalled` typed exception for zero-length reads. | `ScanReportTest`: each failure class maps to its own reason; INCOMPLETE has no digest; lookup is never called after a failed read |
-| 02.2 | `tools/scan.py` emits `verdict`/`coverage`/`reason` alongside the existing `outcome` | `test_report_parity_fields` |
+| 02.2 | `tools/scan.py` emits the ScanReport v1 fields under `report`, alongside the existing `outcome`. Ruling: the top-level `coverage` and `reason` keys already mean the scan scope and a free-text error, so the typed fields are nested instead of renamed. A digest lookup reads no file and prints `report: null`. | `test_report_parity_fields`, `test_stopped_reads_have_their_own_reason`, `test_report_values_match_engine_enums` (Python constants are a subset of the Java enums), `test_cli_prints_the_report` |
 | 02.3 | `ScanController` (pure Kotlin state machine: job tokens, timeout, cancel, saved state keys) used by `ScanViewModel`; localized `ReportText` | `ScanControllerTest` (JVM): a superseded or cancelled job cannot publish; timeout → TIMED_OUT; saved busy → INTERRUPTED; saved result restored |
 | 02.4 | Instrumented `DocumentScanTest` with a throttled test `ContentProvider`, revocation (provider throws `SecurityException` mid-read), activity recreation | runs on API 37 emulator |
 
