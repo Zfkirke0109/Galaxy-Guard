@@ -29,7 +29,7 @@ Use JDK 17 and Android SDK Platform 37. AGP 9.3.0 has a Gradle 9.5.0 baseline an
 
 ```sh
 python3 tools/verify.py
-sdkmanager "platforms;android-37" "build-tools;36.0.0"
+sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 ./gradlew :engine:check :app:assembleDebug :app:lintDebug
 ```
 

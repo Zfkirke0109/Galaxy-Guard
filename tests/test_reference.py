@@ -210,6 +210,17 @@ class ProjectTests(unittest.TestCase):
         with zipfile.ZipFile(wrapper) as jar:
             self.assertIsNone(jar.testzip())
 
+    def test_ci_installs_the_compile_sdk_platform(self):
+        # Google publishes API 37 as platforms;android-37.0; "platforms;android-37" is not a package.
+        import re
+        build = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+        level = re.search(r"compileSdk = (\d+)", build).group(1)
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        self.assertIn(f'"platforms;android-{level}.0"', workflow)
+        for doc in ("README.md", "docs/Android_and_Release.md"):
+            text = (ROOT / doc).read_text(encoding="utf-8")
+            self.assertNotIn(f'"platforms;android-{level}"', text, doc)
+
     def test_engine_suites_registered(self):
         # Gradle's JUnit task is disabled for :engine; every suite must run through EngineSelfTest.
         test_dir = ROOT / "engine/src/test/java/com/zfkirke0109/threatscanner/engine"
