@@ -352,6 +352,19 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(manifest.find("application").get(ns + "allowBackup"), "false")
         self.assertEqual(manifest.find("application/activity").get(ns + "exported"), "true")
 
+    def test_fixture_provider_is_debug_only_and_private(self):
+        # Instrumented scan tests read scripted documents through a real ContentResolver.
+        ns = "{http://schemas.android.com/apk/res/android}"
+        main = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+        self.assertFalse(main.findall("application/provider"))
+        debug = ET.parse(ROOT / "app/src/debug/AndroidManifest.xml").getroot()
+        providers = debug.findall("application/provider")
+        self.assertEqual([p.get(ns + "name") for p in providers], [".FixtureProvider"])
+        self.assertEqual(providers[0].get(ns + "exported"), "false")
+        self.assertIsNone(providers[0].get(ns + "grantUriPermissions"))
+        self.assertTrue((ROOT / "app/src/debug/java/com/zfkirke0109/threatscanner/FixtureProvider.kt").exists())
+        self.assertFalse((ROOT / "app/src/main/java/com/zfkirke0109/threatscanner/FixtureProvider.kt").exists())
+
     def test_backup_and_device_transfer_exclude_app_data(self):
         # allowBackup="false" stops cloud backup but, from Android 12, not device-to-device transfer.
         # Scan results and evidence describe one device, so no app data domain may leave it either way.

@@ -16,6 +16,7 @@ import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -89,12 +90,28 @@ class DocumentReader(
         }
         val opener = DocumentScan.Opener {
             val fd = resolver.openFileDescriptor(uri, "r", signal) ?: return@Opener null
-            ParcelFileDescriptor.AutoCloseInputStream(fd).also { opened ->
+            CheckedDocumentStream(fd).also { opened ->
                 stream.set(opened)
                 if (job.isCancelled) runCatching { stream.getAndSet(null)?.close() }
             }
         }
         return DocumentScan.run(opener, lookup, { job.isCancelled }, maxBytes)
+    }
+}
+
+/**
+ * At end of file, asks a provider pipe that can report errors whether its writer failed. A provider that closes
+ * with an error then surfaces as an IOException (READ_ERROR) instead of looking like a shorter, complete file.
+ */
+private class CheckedDocumentStream(private val fd: ParcelFileDescriptor) :
+    FilterInputStream(ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+    override fun read(): Int = super.read().also { if (it == -1) checkProvider() }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        super.read(buffer, offset, length).also { if (it == -1) checkProvider() }
+
+    private fun checkProvider() {
+        if (fd.canDetectErrors()) fd.checkError()
     }
 }
 
