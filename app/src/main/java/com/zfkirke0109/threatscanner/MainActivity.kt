@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.zfkirke0109.threatscanner.packages.InventoryState
+import com.zfkirke0109.threatscanner.packages.InventoryText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,6 +21,7 @@ import java.time.format.FormatStyle
 class MainActivity : ComponentActivity() {
     private val model: ScanViewModel by viewModels()
     private val updatesModel: UpdatesViewModel by viewModels()
+    private val inventoryModel: InventoryViewModel by viewModels()
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.scan(uri)
     }
@@ -36,13 +39,30 @@ class MainActivity : ComponentActivity() {
         val pick = findViewById<Button>(R.id.pick)
         val cancel = findViewById<Button>(R.id.cancel)
         val status = findViewById<TextView>(R.id.status)
+        val checkApps = findViewById<Button>(R.id.check_apps)
+        val stopApps = findViewById<Button>(R.id.stop_apps)
+        val apps = findViewById<TextView>(R.id.apps_status)
         pick.setOnClickListener { picker.launch(arrayOf("*/*")) }
         cancel.setOnClickListener { model.cancel() }
+        checkApps.setOnClickListener { inventoryModel.check() }
+        stopApps.setOnClickListener { inventoryModel.stop() }
+        // One read at a time: a file scan and a check of installed apps do not run together.
+        val controls = {
+            val scanning = model.state.value == ScreenState.Busy
+            val checking = inventoryModel.state.value as? InventoryState.Busy
+            pick.isEnabled = !scanning && checking == null
+            checkApps.isEnabled = !scanning && checking == null
+            cancel.visibility = if (scanning) View.VISIBLE else View.GONE
+            stopApps.visibility = if (checking != null) View.VISIBLE else View.GONE
+            stopApps.isEnabled = checking?.stopping == false
+        }
         model.state.observe(this) { current ->
-            val busy = current == ScreenState.Busy
             status.text = ReportText.render(this, current)
-            pick.isEnabled = !busy
-            cancel.visibility = if (busy) View.VISIBLE else View.GONE
+            controls()
+        }
+        inventoryModel.state.observe(this) { current ->
+            apps.text = InventoryText.render(this, current)
+            controls()
         }
         showUpdates()
     }

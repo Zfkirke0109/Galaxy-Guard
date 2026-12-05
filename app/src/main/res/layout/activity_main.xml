@@ -16,6 +16,16 @@
             android:layout_marginTop="20dp" android:accessibilityLiveRegion="polite"
             android:text="@string/ready" android:textIsSelectable="true" android:textSize="17sp" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="28dp" android:text="@string/apps_heading" android:textSize="20sp"
+            android:textStyle="bold" android:accessibilityHeading="true" />
+        <Button android:id="@+id/check_apps" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/check_apps" />
+        <Button android:id="@+id/stop_apps" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:visibility="gone" android:text="@string/stop_apps" />
+        <TextView android:id="@+id/apps_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite"
+            android:text="@string/apps_ready" android:textIsSelectable="true" android:textSize="17sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="28dp" android:text="@string/updates_heading" android:textSize="20sp"
             android:textStyle="bold" android:accessibilityHeading="true" />
         <TextView android:id="@+id/update_warning" android:layout_width="match_parent" android:layout_height="wrap_content"

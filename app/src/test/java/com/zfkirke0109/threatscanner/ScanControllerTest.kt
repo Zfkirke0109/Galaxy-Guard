@@ -11,42 +11,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.ArrayDeque
-import java.util.concurrent.Executor
 
 class ScanControllerTest {
     private val db = DatabaseIdentity("echap", "426156175adc84af7fbdd41486c046f9ecb40436", "2026-10-20T19:19:33Z", 3228, 1)
     private val digest = "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
     private val clean = ScanReport.complete(Verdict.NO_KNOWN_MATCH, digest, 69, db, emptyList())
-
-    /** Runs posted UI work on demand and keeps delayed work until the test advances time. */
-    private class FakeUi : UiThread {
-        val queue = ArrayDeque<Runnable>()
-        val delayed = mutableListOf<Pair<Long, Runnable>>()
-        var now = 0L
-        override fun post(task: Runnable) { queue.add(task) }
-        override fun postDelayed(task: Runnable, delayMs: Long) { delayed += (now + delayMs) to task }
-        override fun remove(task: Runnable) { delayed.removeAll { it.second === task } }
-        fun drain() { while (queue.isNotEmpty()) queue.poll()!!.run() }
-        fun advance(ms: Long) {
-            now += ms
-            val due = delayed.filter { it.first <= now }
-            delayed.removeAll(due)
-            due.forEach { it.second.run() }
-        }
-    }
-
-    private class ManualWorker : Executor {
-        val queue = ArrayDeque<Runnable>()
-        override fun execute(command: Runnable) { queue.add(command) }
-        fun runNext() = queue.poll()!!.run()
-    }
-
-    private class MapStore : StateStore {
-        val map = HashMap<String, Any?>()
-        override fun get(key: String): Any? = map[key]
-        override fun set(key: String, value: Any?) { map[key] = value }
-    }
 
     private val ui = FakeUi()
     private val worker = ManualWorker()
