@@ -1,6 +1,7 @@
 //! JNI bridge from the app to the tough TUF client (issue 03 spike).
 //!
-//! One entry point refreshes the trusted metadata and returns the verified bytes of one target. Every download
+//! One entry point refreshes the trusted metadata once and returns the verified bytes of each requested target,
+//! so a catalog and its record files come from one trusted state. Every download
 //! goes through a Java `TufBridge.Fetcher` supplied by the caller, so the app keeps its own network policy, and
 //! nothing in this library opens a connection. Trusted metadata persists in the caller's datastore directory,
 //! which tough uses for rollback and freeze checks; the newest verified root there is the anchor for the next
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::StreamExt;
 use jni::errors::ThrowRuntimeExAndDefault;
-use jni::objects::{Global, JByteArray, JClass, JObject, JString, JThrowable, JValue};
+use jni::objects::{Global, JByteArray, JClass, JObject, JObjectArray, JString, JThrowable, JValue};
 use jni::sys::jlong;
 use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
 use tough::error::Error as ToughError;
@@ -182,7 +183,7 @@ struct Request {
     datastore: PathBuf,
     metadata_base_url: Url,
     targets_base_url: Url,
-    target: TargetName,
+    targets: Vec<TargetName>,
     max_target_bytes: u64,
 }
 
@@ -212,7 +213,7 @@ fn anchor(shipped: &[u8], datastore: &Path) -> Vec<u8> {
     }
 }
 
-fn refresh_and_fetch(request: Request, transport: JavaTransport) -> Result<Vec<u8>, Failure> {
+fn refresh_and_fetch(request: Request, transport: JavaTransport) -> Result<Vec<Vec<u8>>, Failure> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .map_err(|e| Failure::Internal(format!("runtime: {e}")))?;
@@ -231,26 +232,33 @@ fn refresh_and_fetch(request: Request, transport: JavaTransport) -> Result<Vec<u
             .load()
             .await
             .map_err(failure)?;
-        let listed = repository
-            .targets()
-            .signed
-            .targets
-            .get(&request.target)
-            .ok_or_else(|| Failure::NotListed(request.target.raw().to_string()))?;
-        if listed.length > request.max_target_bytes {
-            return Err(Failure::TooLarge(listed.length, request.max_target_bytes));
+        // Every target is listed and within the cap before anything is downloaded. find_target walks
+        // delegations the way read_target does.
+        for target in &request.targets {
+            let listed = repository
+                .targets()
+                .signed
+                .find_target(target, false)
+                .map_err(|_| Failure::NotListed(target.raw().to_string()))?;
+            if listed.length > request.max_target_bytes {
+                return Err(Failure::TooLarge(listed.length, request.max_target_bytes));
+            }
         }
-        let mut stream = repository
-            .read_target(&request.target)
-            .await
-            .map_err(failure)?
-            .ok_or_else(|| Failure::NotListed(request.target.raw().to_string()))?;
-        // tough checks the listed length and hashes as the stream ends; nothing is returned unless it does.
-        let mut bytes = Vec::new();
-        while let Some(chunk) = stream.next().await {
-            bytes.extend_from_slice(&chunk.map_err(failure)?);
+        let mut fetched = Vec::with_capacity(request.targets.len());
+        for target in &request.targets {
+            let mut stream = repository
+                .read_target(target)
+                .await
+                .map_err(failure)?
+                .ok_or_else(|| Failure::NotListed(target.raw().to_string()))?;
+            // tough checks the listed length and hashes as the stream ends; nothing is returned unless it does.
+            let mut bytes = Vec::new();
+            while let Some(chunk) = stream.next().await {
+                bytes.extend_from_slice(&chunk.map_err(failure)?);
+            }
+            fetched.push(bytes);
         }
-        Ok(bytes)
+        Ok(fetched)
     })
 }
 
@@ -266,8 +274,8 @@ fn throw(env: &mut Env, failure: &Failure) -> jni::errors::Result<()> {
     env.throw(exception)
 }
 
-/// `static native byte[] refreshAndFetch(byte[] shippedRoot, String datastoreDir, String metadataBaseUrl,
-/// String targetsBaseUrl, String targetName, long maxTargetBytes, Fetcher fetcher) throws TufException`
+/// `static native byte[][] refreshAndFetch(byte[] shippedRoot, String datastoreDir, String metadataBaseUrl,
+/// String targetsBaseUrl, String[] targetNames, long maxTargetBytes, Fetcher fetcher) throws TufException`
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_zfkirke0109_threatscanner_update_TufBridge_refreshAndFetch<'caller>(
     mut unowned_env: EnvUnowned<'caller>,
@@ -276,12 +284,12 @@ pub extern "system" fn Java_com_zfkirke0109_threatscanner_update_TufBridge_refre
     datastore: JString<'caller>,
     metadata_base_url: JString<'caller>,
     targets_base_url: JString<'caller>,
-    target_name: JString<'caller>,
+    target_names: JObjectArray<'caller, JString<'caller>>,
     max_target_bytes: jlong,
     fetcher: JObject<'caller>,
-) -> JByteArray<'caller> {
+) -> JObjectArray<'caller, JByteArray<'caller>> {
     unowned_env
-        .with_env(|env| -> jni::errors::Result<JByteArray<'caller>> {
+        .with_env(|env| -> jni::errors::Result<JObjectArray<'caller, JByteArray<'caller>>> {
             let parsed = (|| -> Result<Request, Failure> {
                 let text = |env: &mut Env, value: &JString, name: &str| {
                     if value.is_null() {
@@ -289,19 +297,29 @@ pub extern "system" fn Java_com_zfkirke0109_threatscanner_update_TufBridge_refre
                     }
                     value.try_to_string(env).map_err(|e| Failure::InvalidArgument(format!("{name}: {e}")))
                 };
-                if shipped_root.is_null() || fetcher.is_null() {
-                    return Err(Failure::InvalidArgument("shippedRoot and fetcher are required".into()));
+                if shipped_root.is_null() || fetcher.is_null() || target_names.is_null() {
+                    return Err(Failure::InvalidArgument("shippedRoot, targetNames and fetcher are required".into()));
                 }
                 let max_target_bytes = u64::try_from(max_target_bytes)
                     .ok()
                     .filter(|&cap| cap > 0)
                     .ok_or_else(|| Failure::InvalidArgument("maxTargetBytes must be positive".into()))?;
-                let target = text(env, &target_name, "targetName")?;
-                let name = TargetName::new(target.clone())
-                    .map_err(|e| Failure::InvalidArgument(format!("target {target}: {e}")))?;
-                // Only canonical names: tough would quietly resolve "../catalog.json" to another name.
-                if name.resolved() != target || target.starts_with('/') {
-                    return Err(Failure::InvalidArgument(format!("target {target} is not a canonical name")));
+                let count = target_names
+                    .len(env)
+                    .map_err(|e| Failure::InvalidArgument(format!("targetNames: {e}")))?;
+                let mut targets = Vec::with_capacity(count);
+                for index in 0..count {
+                    let element = target_names
+                        .get_element(env, index)
+                        .map_err(|e| Failure::InvalidArgument(format!("targetNames[{index}]: {e}")))?;
+                    let target = text(env, &element, "targetNames element")?;
+                    let name = TargetName::new(target.clone())
+                        .map_err(|e| Failure::InvalidArgument(format!("target {target}: {e}")))?;
+                    // Only canonical names: tough would quietly resolve "../catalog.json" to another name.
+                    if name.resolved() != target || target.starts_with('/') {
+                        return Err(Failure::InvalidArgument(format!("target {target} is not a canonical name")));
+                    }
+                    targets.push(name);
                 }
                 Ok(Request {
                     shipped_root: env
@@ -310,7 +328,7 @@ pub extern "system" fn Java_com_zfkirke0109_threatscanner_update_TufBridge_refre
                     datastore: PathBuf::from(text(env, &datastore, "datastoreDir")?),
                     metadata_base_url: https_url(&text(env, &metadata_base_url, "metadataBaseUrl")?)?,
                     targets_base_url: https_url(&text(env, &targets_base_url, "targetsBaseUrl")?)?,
-                    target: name,
+                    targets,
                     max_target_bytes,
                 })
             })();
@@ -328,10 +346,17 @@ pub extern "system" fn Java_com_zfkirke0109_threatscanner_update_TufBridge_refre
                 refresh_and_fetch(request, transport)
             });
             match outcome {
-                Ok(bytes) => env.byte_array_from_slice(&bytes),
+                Ok(targets) => {
+                    let array = JObjectArray::<JByteArray>::new(env, targets.len(), JByteArray::null())?;
+                    for (index, bytes) in targets.iter().enumerate() {
+                        let element = env.byte_array_from_slice(bytes)?;
+                        array.set_element(env, index, &element)?;
+                    }
+                    Ok(array)
+                }
                 Err(failure) => {
                     throw(env, &failure)?;
-                    Ok(JByteArray::null())
+                    Ok(JObjectArray::<JByteArray>::null())
                 }
             }
         })

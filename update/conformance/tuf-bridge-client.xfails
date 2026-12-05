@@ -1,0 +1,50 @@
+# Expected failures of ConformanceClient (TufBridge over tough 0.24.0) in the tuf-conformance suite,
+# checked at suite commit bb7eb058854f3086f9ea06e0c80a716147641093. The suite marks these strict: a listed test
+# that passes fails the run. docs/Update_Client_Decision.md gives the cause and consequence of each group.
+
+# Key types and schemes tough cannot parse; a root that lists any such key is rejected whole.
+test_rsa_keytype_and_scheme[rsa/rsassa-pss-sha384]
+test_rsa_keytype_and_scheme[rsa/rsassa-pss-sha512]
+test_ecdsa_keytype_and_scheme[ecdsa/ecdsa-sha2-nistp384]
+test_mldsa_keytype_and_scheme[ml-dsa/ml-dsa-44/1]
+test_mldsa_keytype_and_scheme[ml-dsa/ml-dsa-65/1]
+test_mldsa_keytype_and_scheme[ml-dsa/ml-dsa-87/1]
+
+# tough requires a sha256 hash for every target.
+test_download_with_hash_algorithms[hashes1]
+
+# With consistent snapshots tough requests HASH.dir/file instead of dir/HASH.file.
+test_client_downloads_expected_file_in_sub_dir
+test_static_repository[tuf-on-ci-0.11]
+
+# tough loads every delegated role during the refresh, and rejects the whole repository when a delegated role
+# lists a target outside its delegated paths.
+test_graph_traversal[two-level-test-DFS-order-of-traversal]
+test_graph_traversal[three-level-delegation-test-DFS-order-of-traversal]
+test_graph_traversal[two-level-terminating-ignores-all-but-roles-descendants]
+test_graph_traversal[three-level-terminating-ignores-all-but-roles-descendants]
+test_graph_traversal[two-level-ignores-all-branches-not-matching-paths]
+test_graph_traversal[three-level-ignores-all-branches-not-matching-paths]
+test_graph_traversal[two-roles-delegating-to-a-third]
+test_targetfile_search[no delegations]
+test_targetfile_search[targetpath matches wildcard]
+test_targetfile_search[targetpath with separators x]
+test_targetfile_search[targetpath with separators y]
+test_targetfile_search[targetpath is not delegated by all roles in the chain]
+test_targetfile_search[wildcard does not match path separator]
+test_targetfile_search[targetpath matches question mark wildcard]
+test_targetfile_search[targetpath does not match question mark wildcard]
+test_targetfile_search[targetpath matching is case sensitive]
+
+# tough downloads snapshot and targets again when the timestamp is unchanged. The delegated role is still
+# refused and never trusted; only the request log differs.
+test_delegation_not_in_snapshot
+
+# tough accepts and keeps a timestamp with the trusted version number but different content.
+test_timestamp_content_changes
+
+# tough stores metadata re-serialized, not byte-for-byte as served.
+test_metadata_bytes_match
+
+# No artifact cache in this client; the specification does not require one.
+test_artifact_cache

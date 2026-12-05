@@ -146,6 +146,7 @@ Each step is one commit on local branch `work/execution`. “Failing test” nam
 | 03.3 | Persistence: two JVM launches share the datastore; rollback after restart is rejected | `RestartRollbackTest` |
 | 03.4 | Cross-build `arm64-v8a` and `x86_64` with NDK 28.2.13676358; check 16 KiB `LOAD` alignment; record `.so` sizes | `readelf` alignment check script |
 | 03.5 | `docs/Update_Client_Decision.md`: selected library, version, license, supported spec features, results, ABIs, size, memory, rejected alternatives | — |
+| 03.6 | The upstream suite the baseline names: [tuf-conformance](https://github.com/theupdateframework/tuf-conformance) drives the bridge through `ConformanceClient` (its CLIENT-CLI.md contract). `refreshAndFetch` takes a list of target names checked against one refresh; an empty list only refreshes. Each expected failure is listed with its cause. | `pytest tuf_conformance --entrypoint update/build/conformance/tuf-bridge-client`; strict `.xfails`; CI runs the upstream action pinned by commit |
 
 **Acceptance.** python-tuf reference and the tough bridge give identical accept/reject results for every vector, before and after restart; Android `.so` files are 16 KiB aligned. **Device.** API 28/37 runs require an emulator or device; blocked if unavailable. **Exit.** Decision record; activation flag stays off if any vector disagrees.
 

@@ -567,6 +567,19 @@ class ProjectTests(unittest.TestCase):
         self.assertIn("TUF_REFERENCE_REQUIRED=1", workflow)
         self.assertIn("-m unittest tests.test_tuf_vectors", workflow)
 
+    def test_ci_runs_the_tuf_conformance_suite(self):
+        # The upstream suite drives the bridge through ConformanceClient; its listed expected failures are strict.
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        self.assertIn(":update:conformanceClient", workflow)
+        self.assertRegex(workflow, r"uses: theupdateframework/tuf-conformance@[0-9a-f]{40} ")
+        self.assertIn("entrypoint: update/build/conformance/tuf-bridge-client", workflow)
+        lines = (ROOT / "update/conformance/tuf-bridge-client.xfails").read_text(encoding="utf-8").splitlines()
+        names = [line for line in lines if line and not line.startswith("#")]
+        self.assertTrue(names)
+        self.assertEqual(len(names), len(set(names)))
+        for name in names:
+            self.assertRegex(name, r"^test_\w+(\[[^\]]+\])?$")
+
     def test_daily_workflow_keeps_every_poll_record(self):
         # The publisher writes poll.json itself, so a failed poll (exit 1) still leaves its record for review.
         workflow = (ROOT / ".github/workflows/daily-candidate.yml").read_text(encoding="utf-8")

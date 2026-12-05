@@ -22,9 +22,13 @@ jobs:
           TUF_REFERENCE_REQUIRED=1 "$RUNNER_TEMP/tuf/bin/python" -m unittest tests.test_tuf_vectors -v
       - name: Install the pinned Android SDK targets
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"'
-      - run: bash gradlew --no-daemon :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - run: bash gradlew --no-daemon :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: android-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Run the upstream TUF conformance suite against the bridge
+        uses: theupdateframework/tuf-conformance@bb7eb058854f3086f9ea06e0c80a716147641093 # main, 2026-11-30
+        with:
+          entrypoint: update/build/conformance/tuf-bridge-client

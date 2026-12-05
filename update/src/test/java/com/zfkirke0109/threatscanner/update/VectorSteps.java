@@ -75,9 +75,10 @@ final class VectorSteps {
         Path vector = vectors().resolve(step.vector());
         byte[] root = Files.readAllBytes(vector.resolve("trusted_root.json"));
         try {
-            byte[] target = TufBridge.refreshAndFetch(root, datastore.toString(), BASE + "metadata/", BASE + "targets/",
-                    step.target(), MAX_TARGET_BYTES, fetcher(vector.resolve(step.repository()), new AtomicInteger()));
-            return "accept " + sha256(target);
+            byte[][] targets = TufBridge.refreshAndFetch(root, datastore.toString(), BASE + "metadata/",
+                    BASE + "targets/", new String[] {step.target()}, MAX_TARGET_BYTES,
+                    fetcher(vector.resolve(step.repository()), new AtomicInteger()));
+            return "accept " + sha256(targets[0]);
         } catch (TufBridge.TufException e) {
             return "reject " + e.kind();
         }

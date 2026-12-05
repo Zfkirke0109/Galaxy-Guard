@@ -42,9 +42,12 @@ public final class TufBridge {
 
     /**
      * Refreshes trusted metadata from {@code metadataBaseUrl}, keeping it under {@code datastoreDir}, then
-     * returns the verified bytes of {@code targetName}. {@code shippedRoot} is the root.json bundled with the app;
-     * a newer root verified earlier and kept in the datastore takes its place. Base URLs must be https.
+     * returns the verified bytes of each of {@code targetNames}, in order, all checked against that one refresh.
+     * An empty list only refreshes. Every name must be listed (directly or through a delegation) and within
+     * {@code maxTargetBytes} before any target is downloaded; the first failure fails the whole call.
+     * {@code shippedRoot} is the root.json bundled with the app; a newer root verified earlier and kept in the
+     * datastore takes its place. Base URLs must be https.
      */
-    public static native byte[] refreshAndFetch(byte[] shippedRoot, String datastoreDir, String metadataBaseUrl,
-            String targetsBaseUrl, String targetName, long maxTargetBytes, Fetcher fetcher) throws TufException;
+    public static native byte[][] refreshAndFetch(byte[] shippedRoot, String datastoreDir, String metadataBaseUrl,
+            String targetsBaseUrl, String[] targetNames, long maxTargetBytes, Fetcher fetcher) throws TufException;
 }
