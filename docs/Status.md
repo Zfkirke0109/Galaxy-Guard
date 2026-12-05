@@ -2,18 +2,23 @@
 
 ## Resume point
 
-- Branch `work/execution`, saved to `Zfkirke0109/Galaxy-Guard` (public) with a draft pull request into `main`. `main` holds the unmodified handoff snapshot (commit 3e7bed9).
+- Branch `work/execution` is pushed to `Zfkirke0109/Galaxy-Guard` (public). `main` holds the unmodified handoff snapshot (commit 3e7bed9). The draft pull request into `main` could not be opened from this session: GitHub answered 403 "Resource not accessible by integration". Open it from the branch page, or reconnect GitHub for Claude and install the Claude GitHub App on the repository.
 - Plan: `docs/Execution_Plan.md` (issues 01–14 in dependency order). Baseline: `docs/Implementation_Plan.md`.
-- Next step: finish issue 02. Run both harmless fixtures through the system picker on the API 37 emulator, then add the instrumented `DocumentScanTest` with a debug-only provider (throttled read, cancel, rotation, revoked grant, `SecurityException` on open, oversize) and `tools/scan.py` parity fields (`verdict`, `coverage`, `reason`).
-- After that: issue 04, then 03, then 05–14, as ordered in the execution plan.
+- Done since checkpoint 1: issue 02 parity and instrumented tests (df917bf, a90b65e) and issue 04 (4affe13). See checkpoint 2.
+- Next step: issue 03, the TUF client spike. Start by generating the python-tuf reference vectors in `tools/tuf_vectors/`.
+- Waiting on a device: the fixture test and `DocumentScanTest` (issues 01 and 02). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 2:
+  1. `adb install -r app/build/outputs/apk/debug/app-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+  2. `adb shell am instrument -w com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner`.
+  3. Push `fixtures/self-test.txt` and `fixtures/ordinary.txt` to `/sdcard/Download/`, open the app, pick each file and compare the report with `python3 tools/scan.py <file>`.
 
 | Component | Status |
 |---|---|
 | Source, licensed seed, host tools and tests | Included. Host verification passes (see the checkpoint log). |
 | Android APK build | The debug APK builds and lint passes (issue 01). The signed release is issue 14. |
 | Stock-device validation | Not started on the physical S26. The API 37 emulator test is in progress (issue 01). The physical device is blocked; see Blockers. |
-| Single-file scan contract | Engine, state machine and app wiring are done. Device and instrumented tests are open (issue 02). |
-| Signed production repository and client updater | Pending issues 03–07. |
+| Single-file scan contract | Engine, state machine, app wiring and `tools/scan.py` parity are done. The instrumented tests compile but have not run on a device (issue 02). |
+| Reproducible intelligence candidates | Done (issue 04): source registry, poll record, diff, gates and withdrawals. A live replay matched the seed byte for byte. |
+| Signed production repository and client updater | Pending issues 03 and 05–07. |
 | Threat accuracy and public release | Pending independent evidence, issues 12–14. |
 
 ## Checkpoint log
@@ -54,6 +59,41 @@ Gate at c2ce67f:
 - Lint: 0 errors, 5 warnings. `AndroidGradlePluginVersion` and `GradleDependency` ×3 are deferred to issue 14. `MissingApplicationIcon` is deferred to release.
 - Debug APK `app/build/outputs/apk/debug/app-debug.apk` (JDK 21): SHA-256 `aefbd7968e2d41ca7cdad4e1d470870df413e19e91b861fde662195c2acff939`.
 
+### 2026-12-05 · Issues 02 and 04, checkpoint 2
+
+**Issue 02: single-file scan contract (continued)**
+
+| Commit | Change | Tests |
+|---|---|---|
+| df917bf | `tools/scan.py` prints the engine's ScanReport v1 under a new `report` key and keeps its earlier fields. Values come from the engine's enums. A stopped read has its own reason, and an incomplete scan exits with status 2. | `ReportParityTests` (4 tests) failed first, then passed. `tools/verify.py` passed: 30 Python tests, 69 Java engine checks. |
+| a90b65e | `DocumentScanTest` covers 8 cases: both fixtures; cancel releasing a blocked read; rotation keeping the running scan; denied open; missing document; provider failure mid-stream; oversize. It uses a debug-only, unexported `FixtureProvider`. Document reads now call `ParcelFileDescriptor.checkError()` at end of stream, so a provider that fails after writing part of a file gives `READ_ERROR` instead of a complete-looking digest. | `test_fixture_provider_is_debug_only_and_private` failed first, then passed. `tools/verify.py` passed: 31 Python tests, 69 Java engine checks (re-run at this commit). `:engine:check :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug` passed, with lint 0 errors and 5 warnings. |
+
+Artifacts at a90b65e (JDK 21):
+- Debug APK `app/build/outputs/apk/debug/app-debug.apk`: SHA-256 `327e8aa9dab07ddfa3453261ca884d7f388679abd690b14b803a6a1ab1ae4cc8`.
+- Test APK `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`: SHA-256 `fa7b7765f37b290a6181839e2aee85ed03f4e6c2c14d151c550d52d55f59022f`.
+- The instrumented tests have **not run**; see the emulator row below.
+
+**Issue 04: reproducible intelligence candidates (done, 4affe13)**
+
+| Step | Result |
+|---|---|
+| 04.1 registry | `publisher/sources.json`, schema 1. Only `echap` is enabled. MalwareBazaar is listed, disabled and unreviewed. Budgets cannot exceed 16 MiB, 200,000 rows and 60 s. Fetch endpoints stay in code. `test_source_registry_rejects_unapproved_source` failed first, then passed. |
+| 04.2 poll record | `poll.json` with `changed`, `unchanged` or `failed`. `test_unchanged_source_records_successful_poll` failed first, then passed. Two earlier publisher tests were updated for the new exit codes and record. |
+| 04.3–04.4 diff, gates, withdrawals | `diff.json` against `--promoted` (default `seed/`), the gates `removals_over_5_percent`, `count_change_over_25_percent` and `new_source`, and `publisher/withdrawals.json`. `test_source_rollback_and_withdrawal`, `test_withdrawal_file_is_validated` and `test_replay_is_byte_identical` failed first, then passed. |
+| 04.5 live replay | The pinned CSV from `raw.githubusercontent.com` (357,917 bytes, SHA-256 `15012b7c…352f`) was replayed twice into new directories. The two candidates were byte-identical and equal the seed's raw, canonical and SQLite digests. Both polls were `unchanged`, with no gates. |
+| 04.6 workflow and time budget | The daily workflow writes `poll.json` through `--poll` and uploads it even when the poll fails. The `seconds` budget now bounds the whole download, not only each socket read. `test_daily_workflow_keeps_every_poll_record` and `test_download_enforces_byte_and_time_budgets` failed first, then passed. |
+
+Gate at 4affe13: `python3 tools/verify.py` passed, with 38 Python tests and 69 Java engine checks in 9 tests. Both workflow files parse with PyYAML and Ruby's YAML. There were no Android changes, so the Gradle gate was not re-run.
+
+**[emulator] Android 17 boot**
+
+| Attempt | Result |
+|---|---|
+| `aosp_atd` API 37, multi-threaded TCG, 4 host cores | The system_server watchdog killed system_server at 00:04:06 UTC, still in `startOtherServices`. The main thread was blocked in `UiModeManagerService.onBootPhase` → `ActivityTaskManagerService.updateConfiguration` for over 60 s. logcat shows `*** GOODBYE!` and `Exit zygote because system server (pid 752) has terminated`. |
+| Lengthen the watchdog | No effect. `-prop ro.hw_timeout_multiplier=8` did not reach the guest. The global setting `system_server_watchdog_timeout_ms` did not prevent the kill. `adb remount` hung in `gsid`; after a reboot, verity was still enforcing and `/` stayed read-only, so `build.prop` could not be edited. |
+| Hold a debugger on system_server | The Watchdog doesn't kill while `Debug.isDebuggerConnected()` is true. A JDWP handshake alone did not count: the first kill above happened with it attached. The second attempt sent real JDWP commands to the restarted system_server (pid 1216), which answered `VirtualMachine.Version` at 00:07:48. At 00:08:00 the watchdog was already dumping stacks (signal 3), and at 00:08:02 system_server crashed with SIGSEGV (fault address 0x38, thread `Thread-3`). Zygote exited at 00:08:42. |
+| Stop | The emulator was shut down at 00:11 UTC. No `settings` service was available to confirm the timeout setting, and logcat never showed `Watchdog timeout updated`. A runner with KVM or the physical device is needed; see Blockers. |
+
 **Decisions**
 - Engine tests stay dependency-free `main()` suites, so `tools/verify.py` can still compile them with javac alone.
 - Device tests in this container use the API 37 `aosp_atd` image. Issue 13 still requires the physical S26.
@@ -63,5 +103,7 @@ Gate at c2ce67f:
 
 **Blockers**
 - Physical Galaxy S26 Ultra (Android 17): the DroidBridge connector returns HTTP 503 and no Remote Control computer is attached. Physical-device results remain open for issues 01, 02 and 13.
-- `api.github.com` is blocked in this container, so `publisher/build_feed.py --latest` cannot run here. GitHub Actions can run it, and the pinned CSV can be replayed locally.
+- API 37 emulator: under software emulation without KVM, the system_server watchdog kills the boot. Both debugger-hold attempts failed (checkpoint 2). A runner with KVM, or the physical device, removes this blocker.
+- Pull request: GitHub refused to create it from this session (403 "Resource not accessible by integration"). Pushing works. See the resume point.
+- `api.github.com` is blocked in this container, so `publisher/build_feed.py --latest` and `--revision` cannot run here, and GitHub Actions results cannot be read. GitHub Actions can run the publisher, and the pinned CSV can be replayed locally.
 - Maven Central intermittently answers HTTP 429. Builds here use a retry wrapper with `--max-workers=1`.
