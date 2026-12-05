@@ -1,3 +1,5 @@
+import java.net.URI
+import java.net.URISyntaxException
 import javax.inject.Inject
 
 plugins { id("com.android.application") }
@@ -39,7 +41,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.10.0")
     implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.work:work-runtime:2.12.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.work:work-testing:2.12.0")
     testImplementation("org.robolectric:robolectric:4.18.1")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
@@ -143,5 +147,62 @@ if (providers.gradleProperty("tufBridge").orNull != "off") {
     }
     androidComponents.onVariants { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(tufBridgeAndroid, TufBridgeAndroid::jniLibs)
+    }
+}
+
+/**
+ * Issue 07: the update path. -PupdateRepository=<https directory URL> and -PupdateRoot=<root.json> put
+ * update/repository.txt and update/root.json in the app's assets, where UpdateConfig reads them. Without both, the
+ * app has no update path and scans with the bundled data. The production host and root keys are the maintainer's;
+ * the repository's own tests run without them.
+ */
+abstract class UpdateConfigAssets : DefaultTask() {
+    @get:Input
+    abstract val repository: Property<String>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val root: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val rootFile = root.get().asFile
+        val signed = (groovy.json.JsonSlurper().parse(rootFile) as? Map<*, *>)?.get("signed") as? Map<*, *>
+        if (signed?.get("_type") != "root") throw GradleException("-PupdateRoot must be a TUF root.json: $rootFile")
+        val out = assets.get().asFile
+        out.deleteRecursively()
+        val dir = out.resolve("update").apply { mkdirs() }
+        rootFile.copyTo(dir.resolve("root.json"))
+        dir.resolve("repository.txt").writeText(repository.get() + "\n")
+    }
+}
+
+val updateRepository = providers.gradleProperty("updateRepository").orNull
+val updateRoot = providers.gradleProperty("updateRoot").orNull
+if (updateRepository != null || updateRoot != null) {
+    if (updateRepository == null || updateRoot == null) {
+        throw GradleException("An update path needs both -PupdateRepository and -PupdateRoot")
+    }
+    if (providers.gradleProperty("tufBridge").orNull == "off") {
+        throw GradleException("An update path needs the TUF bridge: remove -PtufBridge=off")
+    }
+    // The same rule as UpdateConfig, which checks again at run time.
+    val url = try { URI(updateRepository) } catch (e: URISyntaxException) { null }
+    if (url == null || url.scheme != "https" || url.host.isNullOrEmpty() || url.rawUserInfo != null ||
+        url.rawQuery != null || url.rawFragment != null || !url.rawPath.orEmpty().endsWith("/")
+    ) {
+        throw GradleException("-PupdateRepository must be an https URL that ends in /, without credentials, query or fragment")
+    }
+    val updateConfigAssets = tasks.register<UpdateConfigAssets>("updateConfigAssets") {
+        description = "Adds the update repository and the root it trusts first to the app's assets."
+        repository.set(updateRepository)
+        root.set(File(updateRoot).let { if (it.isAbsolute) it else rootProject.file(updateRoot) })
+        assets.set(layout.buildDirectory.dir("generated/updateConfig/assets"))
+    }
+    androidComponents.onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(updateConfigAssets, UpdateConfigAssets::assets)
     }
 }

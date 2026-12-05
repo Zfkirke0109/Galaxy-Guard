@@ -13,7 +13,8 @@ import javax.net.ssl.SSLSocketFactory
 
 /**
  * The TUF client's only network access: HTTPS to the repository's origin, no redirects and no caches, at most
- * `maxBytes + 1` bytes read, and a deadline per request. A 404 means the document does not exist; every other
+ * `maxBytes + 1` bytes read, and a deadline per request. Requests carry a fixed User-Agent instead of the
+ * platform's, which names the device model and OS build. A 404 means the document does not exist; every other
  * failure is an [IOException], which the bridge reports as a transport failure. [sockets] replaces the system's
  * trusted certificates; only tests pass it.
  */
@@ -42,6 +43,7 @@ class HttpsFetcher(
         connection.readTimeout = readTimeout.toMillis().toInt()
         // No transparent decompression: the size limit applies to what is on the wire.
         connection.setRequestProperty("Accept-Encoding", "identity")
+        connection.setRequestProperty("User-Agent", USER_AGENT)
         try {
             return when (val status = connection.responseCode) {
                 HttpURLConnection.HTTP_OK -> connection.inputStream.use { read(it, maxBytes, started) }
@@ -69,6 +71,9 @@ class HttpsFetcher(
 
     private companion object {
         const val MAX_ARRAY = Int.MAX_VALUE - 8
+
+        /** The client and the catalog reader version it implements; nothing about the device. */
+        const val USER_AGENT = "ThreatScannerUpdate/1"
 
         /** host:port of an https URL, or null for any other URL. */
         fun origin(uri: URI): String? {

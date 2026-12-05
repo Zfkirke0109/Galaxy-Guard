@@ -1,4 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The update client downloads signed indicator data. Nothing is uploaded. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- No worker runs in the foreground, so WorkManager's foreground service and its permission are removed. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
     <application android:name=".ThreatScannerApp" android:label="@string/app_name" android:theme="@style/AppTheme"
         android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules" android:usesCleartextTraffic="false">
@@ -8,5 +13,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:node="remove" />
+        <!-- WorkManager starts on demand with the app's own configuration (ThreatScannerApp). -->
+        <provider android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
+            <meta-data android:name="androidx.work.WorkManagerInitializer" android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>

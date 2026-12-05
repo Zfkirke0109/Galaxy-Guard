@@ -603,10 +603,20 @@ class ProjectTests(unittest.TestCase):
 
     def test_android_starter_manifest_scope(self):
         manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
-        self.assertFalse(manifest.findall("uses-permission"))
+        ns = "{http://schemas.android.com/apk/res/android}"
+        tools = "{http://schemas.android.com/tools}"
+        # The update client downloads signed data (issue 07). Library permissions are checked in the merged
+        # manifest by MergedManifestPermissionsTest.
+        uses = manifest.findall("uses-permission")
+        self.assertEqual([p.get(ns + "name") for p in uses if p.get(tools + "node") is None],
+                         ["android.permission.INTERNET"])
+        # WorkManager's foreground service and its permission are removed: no worker runs in the foreground.
+        self.assertEqual([p.get(ns + "name") for p in uses if p.get(tools + "node") == "remove"],
+                         ["android.permission.FOREGROUND_SERVICE"])
+        self.assertEqual([(c.get(ns + "name"), c.get(tools + "node")) for c in manifest.findall("application/service")],
+                         [("androidx.work.impl.foreground.SystemForegroundService", "remove")])
         for path in (ROOT / "app/src/main/res").rglob("*.xml"):
             ET.parse(path)
-        ns = "{http://schemas.android.com/apk/res/android}"
         self.assertEqual(manifest.find("application").get(ns + "allowBackup"), "false")
         self.assertEqual(manifest.find("application/activity").get(ns + "exported"), "true")
 
@@ -614,7 +624,7 @@ class ProjectTests(unittest.TestCase):
         # Instrumented scan tests read scripted documents through a real ContentResolver.
         ns = "{http://schemas.android.com/apk/res/android}"
         main = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
-        self.assertFalse(main.findall("application/provider"))
+        self.assertNotIn(".FixtureProvider", [p.get(ns + "name") for p in main.findall("application/provider")])
         debug = ET.parse(ROOT / "app/src/debug/AndroidManifest.xml").getroot()
         providers = debug.findall("application/provider")
         self.assertEqual([p.get(ns + "name") for p in providers], [".FixtureProvider"])
@@ -623,8 +633,24 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue((ROOT / "app/src/debug/java/com/zfkirke0109/threatscanner/FixtureProvider.kt").exists())
         self.assertFalse((ROOT / "app/src/main/java/com/zfkirke0109/threatscanner/FixtureProvider.kt").exists())
 
+    def test_work_manager_initializes_on_demand(self):
+        # The app supplies WorkManager's configuration (its worker factory) itself, so the library's startup
+        # initializer is removed. A build without an update repository never starts WorkManager.
+        ns = "{http://schemas.android.com/apk/res/android}"
+        tools = "{http://schemas.android.com/tools}"
+        main = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+        providers = main.findall("application/provider")
+        self.assertEqual([p.get(ns + "name") for p in providers], ["androidx.startup.InitializationProvider"])
+        self.assertEqual(providers[0].get(tools + "node"), "merge")
+        self.assertEqual(providers[0].get(ns + "exported"), "false")
+        self.assertEqual([(m.get(ns + "name"), m.get(tools + "node")) for m in providers[0].findall("meta-data")],
+                         [("androidx.work.WorkManagerInitializer", "remove")])
+        app = (ROOT / "app/src/main/java/com/zfkirke0109/threatscanner/ThreatScannerApp.kt").read_text(encoding="utf-8")
+        self.assertIn("Configuration.Provider", app)
+
     def test_backup_and_device_transfer_exclude_app_data(self):
-        # allowBackup="false" stops cloud backup but, from Android 12, not device-to-device transfer.
+        # For apps targeting Android 12+, allowBackup="false" stops cloud backup but, on some manufacturers' devices,
+        # not device-to-device transfer (developer.android.com, Auto Backup).
         # Scan results and evidence describe one device, so no app data domain may leave it either way.
         ns = "{http://schemas.android.com/apk/res/android}"
         app = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot().find("application")

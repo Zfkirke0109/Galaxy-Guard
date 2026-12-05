@@ -23,5 +23,30 @@
         <item quantity="one">%d indicator</item>
         <item quantity="other">%d indicators</item>
     </plurals>
+    <string name="updates_heading">Indicator data and updates</string>
+    <string name="data_generation">Generation %1$d, data as of %2$s.</string>
+    <string name="data_source">%1$s: %2$s, revision %3$s, source date %4$s.</string>
+    <string name="data_unavailable">The local indicator database could not be opened.</string>
+    <string name="updates_unavailable">Automatic updates are not available in this build. Scans use the bundled data.</string>
+    <string name="last_verified">Last verified check: %1$s.</string>
+    <string name="never_verified">No verified check yet.</string>
+    <string name="verified_until">The signed metadata from that check is valid until %1$s.</string>
+    <string name="last_attempt">Last check: %1$s. %2$s</string>
+    <string name="no_attempt">No check has run yet.</string>
+    <string name="outcome_activated">New data passed verification and is now in use.</string>
+    <string name="outcome_current">The data in use is current.</string>
+    <string name="outcome_offline">The update server could not be reached.</string>
+    <string name="outcome_clock">The device clock reads earlier than a time already verified. Check the date and time.</string>
+    <string name="outcome_space">There was not enough free storage.</string>
+    <string name="outcome_deferred">The check did not finish.</string>
+    <string name="outcome_expired">The update server\'s signed data has expired, so it was not used.</string>
+    <string name="outcome_refused">The update did not pass verification, so it was not used.</string>
+    <string name="checking">An update check is waiting for a network or running.</string>
+    <string name="next_check">Next automatic check: after %1$s, when a network is available.</string>
+    <string name="next_check_unmetered">Next automatic check: after %1$s, when an unmetered network is available.</string>
+    <string name="stale_warning">No verified update check in over 72 hours.</string>
+    <string name="stale_data">Scans still use the data as of %1$s.</string>
+    <string name="update_now">Update now</string>
+    <string name="unmetered_only">Only check on unmetered networks, such as Wi-Fi</string>
     <string name="credit">Indicator data adapted from Julien Voisin and Tek for Échap and contributors. SHA-256 values were extracted, normalized and indexed. CC BY 4.0.\nhttps://github.com/AssoEchap/stalkerware-indicators\nhttps://creativecommons.org/licenses/by/4.0/</string>
 </resources>

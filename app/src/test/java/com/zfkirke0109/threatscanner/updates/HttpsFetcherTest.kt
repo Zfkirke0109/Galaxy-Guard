@@ -47,6 +47,20 @@ class HttpsFetcherTest {
     }
 
     @Test
+    fun requestsNameOnlyTheClient() {
+        var headers: Map<String, List<String>> = emptyMap()
+        server.handler = { exchange ->
+            headers = exchange.requestHeaders.mapKeys { it.key.lowercase() }
+            exchange.sendResponseHeaders(404, -1)
+        }
+        fetcher.fetch(server.baseUrl + "metadata/timestamp.json", 1_000)
+        // Android's default User-Agent names the device model and OS build; the update host needs neither.
+        assertEquals(listOf("ThreatScannerUpdate/1"), headers["user-agent"])
+        assertEquals(listOf("identity"), headers["accept-encoding"])
+        assertNull(headers["cookie"])
+    }
+
+    @Test
     fun aRedirectIsNotFollowed() {
         server.handler = { exchange ->
             if (exchange.requestURI.path == "/moved") {
