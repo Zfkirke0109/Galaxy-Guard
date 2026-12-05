@@ -7,12 +7,14 @@
 - Done since checkpoint 2: CI runs the app's JVM tests and builds the instrumented tests (ef64e30). Issue 03, the update trust root, is done on the host: 979a9de, 7e2209f, f0f71ce and 744cfb1, plus the decision record `docs/Update_Client_Decision.md`. See checkpoint 3.
 - Done since checkpoint 3: issue 05, the production evidence store, on the host: 4093c19 and 0726aaf. See checkpoint 4.
 - Done since checkpoint 4: issue 06, the signed feed round trip, on the host: a622b04, 6a3fb7d, 0d66c4e, 3324aab and 9539368. See checkpoint 5.
-- Next step: issue 07, daily checks and manual refresh (`docs/Execution_Plan.md`). Start with a failing `UpdateWorkerConcurrencyTest` (work-testing): a periodic run and "Update now", started together, go through one coordinator and activate at most once. Then `UpdateScheduler` (unique 24 h periodic work, a network constraint, an optional unmetered preference, capped exponential backoff), `UpdateWorker`, and the status screen. The screen shows the last attempt, the last verified check, the active generation, its data date and the next eligible window, warns after 72 h without verification, and explains `Deferred(CLOCK)`. The app has no production root or repository URL, so tests run the worker against the fixture feed, and shipped builds schedule nothing until the maintainer provides them.
-- Waiting on a device: the fixture test, `DocumentScanTest` and `TufBridgeOnDeviceTest` (issues 01, 02 and 06). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 5:
+- Done since checkpoint 5: issue 07, daily checks and manual refresh, on the host: e1aded0. See checkpoint 6. The security and compliance self-assessment that was asked for is in `docs/Security_and_Compliance.md`. It is not a certification; its open items are listed there and under Blockers.
+- Next step: issue 08, installed apps within declared scope (`docs/Execution_Plan.md`). Start with failing tests: `SplitInventoryTest` (a harmless split-only fixture gives a split-specific result) and a package that changes mid-scan (one retry, then "changed"). Then `InstalledArtifactSource` (the current user's visible packages, base and `splitSourceDirs`, version code and `lastUpdateTime` before and after), the scope summary, and the merged-manifest allowlist for an optional `inventory` flavor with `QUERY_ALL_PACKAGES`. `MergedManifestPermissionsTest` is the base channel's allowlist to extend. No coverage may be claimed for apps that are invisible or unreadable.
+- Waiting on a device: the fixture test, `DocumentScanTest` and `TufBridgeOnDeviceTest` (issues 01, 02 and 06), and the status section (issue 07). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 6:
   1. Uninstall any debug build made from 4093c19 to 6a3fb7d first, or clear its data: schema v2 changed in place in 0d66c4e, and those builds' databases do not match it.
   2. `adb install -r app/build/outputs/apk/debug/app-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
   3. `adb shell am instrument -w com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner`.
   4. Push `fixtures/self-test.txt` and `fixtures/ordinary.txt` to `/sdcard/Download/`, open the app, pick each file and compare the report with `python3 tools/scan.py <file>`.
+  5. Under "Indicator data and updates", the default build shows generation 1 with its data date and says that it does not update. It shows no "Update now" button. A configured build needs a repository that the phone reaches over HTTPS with a certificate it trusts; none exists yet.
 
 | Component | Status |
 |---|---|
@@ -21,9 +23,11 @@
 | Stock-device validation | Not started on the physical S26. The API 37 emulator test is in progress (issue 01). The physical device is blocked; see Blockers. |
 | Single-file scan contract | Engine, state machine, app wiring and `tools/scan.py` parity are done. The instrumented tests compile but have not run on a device (issue 02). |
 | Reproducible intelligence candidates | Done (issue 04): source registry, poll record, diff, gates and withdrawals. A live replay matched the seed byte for byte. |
-| Update trust | tough 0.24.0 behind `native/tuf-bridge` is selected (issue 03, `docs/Update_Client_Decision.md`). It matches python-tuf on all 16 reference steps, and the upstream conformance suite passes 90 of 119 tests; each of the 29 expected failures has a recorded cause. Packaged in the APK for arm64-v8a and x86_64 (issue 06), but it has not run on a device. Online activation stays off: there is no production root or repository URL. |
+| Update trust | tough 0.24.0 behind `native/tuf-bridge` is selected (issue 03, `docs/Update_Client_Decision.md`). It matches python-tuf on all 16 reference steps, and the upstream conformance suite passes 90 of 119 tests; each of the 29 expected failures has a recorded cause. Packaged in the APK for arm64-v8a and x86_64 (issue 06), but it has not run on a device. Online activation needs a build given `-PupdateRepository` and `-PupdateRoot`, and there is no production root or repository URL yet. |
 | Evidence store | Done on the host (issue 05): schema v2 with generations, atomic activation, withdrawals and reader pins, tested on Android's SQLite classes under Robolectric. The app looks digests up in it. |
-| Signed feed and client updater | Done on the host (issue 06): the publisher builds and signs generations, and the app's client verifies them over HTTPS and activates them. The nine-step fixture feed passes end to end on the JVM. Nothing in the app starts an update yet (issue 07), so installs still hold only the bundled seed. |
+| Signed feed and client updater | Done on the host (issue 06): the publisher builds and signs generations, and the app's client verifies them over HTTPS and activates them. The nine-step fixture feed passes end to end on the JVM. |
+| Daily checks and status | Done on the host (issue 07). A configured build checks once a day and on "Update now" through one coordinator, and its status section shows the data date, the last verified check, the last attempt and the next check, with a warning after 72 hours. The default build has no repository, so installs hold only the bundled seed and say that they do not update. Not run on a device. |
+| Security and compliance | Self-assessed against OWASP MASVS, plus a permission and exported-component audit, data flows, licenses and an OSV advisory check (`docs/Security_and_Compliance.md`). This is not a certification: an App Defense Alliance MASA assessment needs an authorized lab and the maintainer's decision. Open items include third-party notices in the APK (issue 14), a privacy policy and the recents-screen decision. |
 | Threat accuracy and public release | Pending independent evidence, issues 12–14. |
 
 ## Checkpoint log
@@ -282,3 +286,76 @@ TUF_REFERENCE_REQUIRED=1 venv-tuf/bin/python -m unittest tests.test_tuf_vectors 
 - `TufBridgeOnDeviceTest`, `DocumentScanTest` and the fixture test need a device or an emulator with KVM, as in checkpoint 3.
 - The CI changes for issue 06 (the NDK, the Rust targets, the zipalign check and the python-tuf suites) have not been observed on GitHub Actions, because `api.github.com` is blocked here.
 - The other blockers are unchanged from checkpoint 3.
+
+### 2026-12-05 · Issue 07, checkpoint 6
+
+**Issue 07: daily checks and manual refresh (done on the host; device runs blocked)**
+
+All steps are in e1aded0.
+
+| Step | Failing test first | Result |
+|---|---|---|
+| 07.1 scheduler | `UpdateSchedulerTest`: 6 of 6 failed against a stub. Afterwards, planted bugs each failed the tests aimed at them: the `CANCEL_AND_REENQUEUE`, `KEEP` and `REPLACE` policies, linear backoff, and a manual check that ignored the network preference. | `UpdateScheduler` keeps one unique 24-hour periodic check under `ExistingPeriodicWorkPolicy.UPDATE`, so scheduling again at every start never moves the next check. It needs a network, or an unmetered one if the user asks, plus storage and battery that are not low. Backoff is exponential from 30 minutes. "Update now" is unique one-time work under `KEEP`, so taps do not pile up. |
+| 07.2 worker | `UpdateWorkerTest`: 5 of 5 failed against stubs. | `UpdateWorker` runs through `UpdateCoordinator`, the process's single writer. The coordinator records every attempt, including one that throws. Only a deferred daily check is retried, at most 4 times (30, 60, 120 and 240 minutes); after that it waits for its next period. A manual check reports a deferral. Rejected content is not retried. A build without a repository cancels the checks an earlier build scheduled. |
+| 07.2 permissions and privacy | `test_android_starter_manifest_scope` and `test_work_manager_initializes_on_demand` failed (2 of 46). `MergedManifestPermissionsTest` failed until `INTERNET` was declared, and again until WorkManager's foreground service was removed. A planted exported receiver failed its exported-component check. `HttpsFetcherTest.requestsNameOnlyTheClient` got `Java/21.0.13.1` instead of `ThreatScannerUpdate/1`. | The merged manifest requests `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED`, plus androidx.core's signature permission. `FOREGROUND_SERVICE` and `SystemForegroundService` are removed. Only the launcher and three components guarded by system-only permissions are exported. WorkManager starts on demand with the app's configuration. Update requests carry a fixed User-Agent and no cookies. |
+| 07.3 status | `UpdateStatusTextTest`: 4 of 4 failed against a stub, then 1 of 4 for the verified-until line. `MainActivityUpdatesTest` failed on an empty section. | The main screen gains an "Indicator data and updates" section. It shows the generation and its data date; each source's count, revision and date; the last verified check and when its signed metadata expires; the last check and its outcome in plain words; and the next eligible check. It warns after 72 hours without a verified check, counted from the first start until a check is verified. It has "Update now" and the unmetered switch. A build without a repository says that it does not update and shows no controls. |
+| 07.4 concurrency | `UpdateWorkerConcurrencyTest` passed on its first run, because the coordinator and worker already existed. Three planted bugs failed it. With the coordinator's lock removed, or both locks removed, the test timed out waiting for the checks to overlap at the coordinator. One more retry left 5 attempts where a reset was expected. | Through the real client, with the signed fixture feed over local HTTPS, a daily and a manual check started together overlap. Generation 2 activates once: the record file is downloaded once, and the later check finds the data current. With the network lost, generation 2 and its dates keep answering scans. Meanwhile the daily check backs off 30, 60, 120 and 240 minutes, then waits a full period. |
+| 07 app wiring | `UpdateConfigTest` (3 of 5) and `AppUpdatesTest` (3 of 4) failed against stubs. Then `AppUpdatesTest` (1 of 4, start) and `ThreatScannerAppTest` failed; the latter with `NoSuchMethodException` from WorkManager's default worker factory. | `-PupdateRepository` and `-PupdateRoot` put `update/repository.txt` and `update/root.json` in the assets. `AppUpdates` builds the repository on the first attempt, on a worker thread, and keeps TUF metadata in `noBackupFilesDir/tuf`. It schedules at every start of a configured build and never starts WorkManager in an unconfigured one. **Milestone:** `AppUpdatesTest.theDailyCheckUpdatesFromTheSignedRepository` runs through the app's own wiring. The scheduled daily check activates generation 2, and a day later generation 3. |
+
+**Security and compliance review.** This review was asked for on 2026-12-05. It is recorded in `docs/Security_and_Compliance.md`, and it is a self-assessment, not a certification.
+- **OWASP MASVS.** The review covers all 24 controls.
+  - Not applicable: AUTH (no accounts) and PLATFORM-2 (no WebView).
+  - Not implemented: RESILIENCE (no secrets to protect; scope is the maintainer's decision).
+  - Open: CODE-1 (`minSdk` 28) and CODE-2 (no forced app update).
+  - The TLS connection is not pinned. TUF pins the content to the publisher's keys.
+- **Least privilege.** The app requests no runtime permissions. The foreground service and its permission are removed. Both merged-manifest guards are tests.
+- **Privacy.** There are no identifiers, analytics or uploads, and the update requests carry a fixed User-Agent. Neither backup nor device transfer can take app data, and the source search finds no logging. The update host still sees each request's IP address and time.
+- **Known vulnerabilities.** On 2026-12-05, OSV returned no advisories for the 63 Maven modules on `releaseRuntimeClasspath` or the 90 crates that the Android bridge links.
+- **Licenses.** All 63 Java and Kotlin modules are Apache-2.0, and the crates are permissive (decision record). The APK does not yet carry third-party notices, so issue 14 must add them before any public release.
+- **Certification.** App Defense Alliance MASA builds on MASVS. An authorized lab performs the assessment, and a certification is valid for 365 days. Choosing a lab and level is the maintainer's decision. The production host and keys, the notices, a privacy policy, a signed release and S26 results must come first.
+
+Gate at e1aded0, from scratch (`--rerun-tasks`) with JDK 21:
+- `python3 tools/verify.py`: 72 Python tests (10 skipped without python-tuf), 69 Java engine checks in 9 tests.
+- The python-tuf suites, as in checkpoint 5: 28 tests passed, none skipped.
+- `./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient` passed:
+  - The app ran 94 JVM tests and `:update` ran 13, with no failures.
+  - Checkpoint 5's 62 app tests gain 32: `UpdateSchedulerTest` 6, `UpdateWorkerTest` 5, `UpdateWorkerConcurrencyTest` 2, `UpdateConfigTest` 5, `AppUpdatesTest` 4, `UpdateStatusTextTest` 4, `MergedManifestPermissionsTest` 3, `ThreatScannerAppTest` 1, `MainActivityUpdatesTest` 1 and `HttpsFetcherTest` 1.
+  - Lint: 0 errors, 7 warnings, the same as checkpoint 5. The five warnings the new preferences code raised were fixed.
+- `zipalign -c -P 16 4` accepted the debug APK.
+
+Artifacts at e1aded0 (clean builds, JDK 21):
+- Debug APK: SHA-256 `b9f3c54404ac306f557200ccd24047013b93d146a6a8d47f085adb640b45ae83`, 15,441,916 bytes, the same from two clean builds. It is 1,524,160 bytes larger than at checkpoint 5, for WorkManager, Room, androidx.startup and their dependencies. It holds no update configuration.
+- Test APK: SHA-256 `e54dde04587335bda38597abfcf701639a50250d5c157fd06e291a1d7e7819c2`.
+- The bridge libraries are unchanged (`3913a3b0…` and `fe79a81d…`) and stored uncompressed.
+- A configured build carries `assets/update/root.json` and `assets/update/repository.txt`.
+  - It was made with `-PupdateRepository=https://feed.invalid/ -PupdateRoot=publisher/release/feed-fixtures/trusted_root.json`.
+  - `root.json` is 1,912 bytes, identical to the fixture root. `repository.txt` holds `https://feed.invalid/` and a newline.
+- The build refused each of these, with a message naming the fix:
+  - only one of the two properties
+  - an http URL
+  - a URL without a trailing slash
+  - either property with `-PtufBridge=off`
+  - a JSON file whose `_type` is not `root`
+
+Commands:
+```bash
+./gradlew :app:testDebugUnitTest --tests 'com.zfkirke0109.threatscanner.updates.*' --tests 'com.zfkirke0109.threatscanner.*Update*' --tests 'com.zfkirke0109.threatscanner.MergedManifestPermissionsTest' --tests 'com.zfkirke0109.threatscanner.ThreatScannerAppTest'
+./gradlew :app:assembleDebug -PupdateRepository=https://feed.invalid/ -PupdateRoot=publisher/release/feed-fixtures/trusted_root.json
+./gradlew --rerun-tasks :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
+./gradlew :app:dependencies --configuration releaseRuntimeClasspath
+```
+
+**Decisions**
+- **Verified checks.** Only `Activated` and `AlreadyCurrent` count as a verified check. Deferred and rejected attempts are shown, but they do not reset the 72-hour warning. Before the first verified check, the 72 hours count from the first start that scheduled checks, so a new install does not warn at once.
+- **Retries.** A deferred daily check is retried 4 times, the last about 7.5 hours in, and then waits for its next period instead of failing. A manual check is not retried, because the user is watching and can ask again. Rejected content is never retried.
+- **Configuration.** The update path is set at build time, not at run time. A build cannot point the app at another repository or root after installation. `UpdateConfig` checks the URL again at run time.
+- **Writes.** An attempt's status is committed synchronously on the worker thread, before the worker reports back. The first-start time is written in the background, so the main thread does no disk write.
+- **Foreground work.** No worker runs in the foreground, so WorkManager's foreground service and `FOREGROUND_SERVICE` are removed. A later need for expedited work must add them back on purpose: `MergedManifestPermissionsTest` would fail otherwise.
+- **Free space.** Moving the free-space check to `StorageManager.getAllocatableBytes` stays open and moves to issue 13, because only a device can verify it.
+
+**Blockers**
+- **Device runs.** The fixture test, `DocumentScanTest`, `TufBridgeOnDeviceTest` and the status section need a device or an emulator with KVM, as in checkpoint 3.
+  - A configured build on a phone also needs an HTTPS repository with a certificate that the phone trusts.
+- **Production update path.** The production update host and the TUF root keys are the maintainer's to choose. Until then no shipped build updates.
+- **Certification and disclosures.** Formal certification, the privacy policy and the Play Data safety answers are maintainer decisions (`docs/Security_and_Compliance.md`).
+- **CI.** The CI changes are still unobserved on GitHub Actions, because `api.github.com` is blocked here.

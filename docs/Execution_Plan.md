@@ -88,10 +88,10 @@ Design rules carried from the contracts:
 | Channel | Permissions in merged manifest | Added by |
 |---|---|---|
 | `base` (default, 01–05) | `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` only: an app-private, signature-level permission, not a runtime or user-visible one. Verified in the debug merged manifest at commit c2ce67f. | `androidx.core:core:1.18.0` (used by `ContextCompat.registerReceiver` on older releases) |
-| `base` + updates (06–07) | `INTERNET`, plus WorkManager's merged `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE` | Update client, WorkManager library |
+| `base` + updates (06–07) | above + `INTERNET`, plus WorkManager's merged `ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED`. The manifest removes WorkManager's `FOREGROUND_SERVICE` and `SystemForegroundService`, because no worker runs in the foreground. | Update client, WorkManager library |
 | `inventory` flavor (08, optional) | above + `QUERY_ALL_PACKAGES` | Separate manifest, Play declaration required |
 
-A host test parses each variant's merged manifest and compares permissions with this allowlist. No channel requests all-files access, accessibility, VPN, device admin or notification-listener access.
+`MergedManifestPermissionsTest` (issue 07) reads the merged manifest of the debug unit-test variant and compares its permissions with this allowlist and its exported components with a system-only list. The release manifest is the same without the debug fixture provider. `tests/test_reference.py` checks the main manifest's declarations and removals. No channel requests all-files access, accessibility, VPN, device admin or notification-listener access.
 
 ## 7. Cross-cutting policies
 

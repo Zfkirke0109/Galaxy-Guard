@@ -39,14 +39,15 @@ With JDK 17, Android SDK 37, NDK 28.2.13676358, and Rust 1.85 or later with the 
 ./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
-Open the debug app and choose either harmless fixture through Android's file picker. The starter's main manifest requests no permissions. Check the merged manifest when building a distribution variant. The expected APK path, CI recipe and stock S26 verification steps are in the Android guide.
+Open the debug app and choose either harmless fixture through Android's file picker. The app requests no runtime permissions. Its manifest declares `INTERNET` for signed updates, and WorkManager merges `ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED`. A build has an update path only when it is given `-PupdateRepository=<https URL>` and `-PupdateRoot=<root.json>`; without them it scans with the bundled data. See the [security and compliance self-assessment](docs/Security_and_Compliance.md). The expected APK path, CI recipe and stock S26 verification steps are in the Android guide.
 
 ## What ships
 
 | Included now | Planned for release |
 |---|---|
 | Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation | Visible installed-app inventory, split APKs, signature verification and scoped rules |
-| Attributed, pinned SQLite seed and normalized hash list, metadata-only candidate builder and read-only daily GitHub workflow | Protected publisher, TUF verification, atomic refresh, manual and periodic mobile updates |
+| Attributed, pinned SQLite seed and normalized hash list, metadata-only candidate builder and read-only daily GitHub workflow | Protected publisher with production TUF keys and a production update host |
+| TUF-verified updates (tough), atomic activation, daily and manual checks with a status section, tested against a local signed feed | Third-party notices in the APK and device results on the S26 |
 | Host scanner, test corpus of harmless text, portable digest tests and metric calculator | Blinded evaluation, false-positive reporting and measured Android release claims |
 
 The target data in `seed/` retains CC BY 4.0. The project code is licensed under Apache-2.0. See [attribution](NOTICE), [data provenance](seed/provenance.json), [code license](LICENSE) and [data license](licenses/CC-BY-4.0.txt).
