@@ -1,0 +1,18 @@
+{
+  "keys": "Test-only Ed25519 keys from fixed public seeds in publisher/release/tuf_vectors.py.",
+  "schema": 1,
+  "vectors": [
+    "valid",
+    "update_after_restart",
+    "targets_wrong_role",
+    "timestamp_expired",
+    "timestamp_rollback",
+    "snapshot_targets_mix_and_match",
+    "root_rotation",
+    "root_rotation_old_threshold",
+    "root_rotation_new_threshold",
+    "target_unlisted",
+    "target_length_mismatch",
+    "target_hash_mismatch"
+  ]
+}

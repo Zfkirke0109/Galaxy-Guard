@@ -1,0 +1,16 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "The served target is one byte longer than its listing.",
+  "name": "target_length_mismatch",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "reject",
+      "repository": "step-1",
+      "sha256": null,
+      "target": "catalog.json",
+      "why": "Length differs from the listing."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

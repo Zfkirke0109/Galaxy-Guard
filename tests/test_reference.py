@@ -525,6 +525,13 @@ class ProjectTests(unittest.TestCase):
                      ":app:assembleDebugAndroidTest", ":app:lintDebug"):
             self.assertIn(task + " ", gradle + " ", task)
 
+    def test_ci_checks_tuf_vectors_against_the_reference(self):
+        # Without python-tuf the reference tests skip; CI installs the hash-locked set and makes a skip fail.
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        self.assertIn("--require-hashes --no-deps -r publisher/release/requirements.txt", workflow)
+        self.assertIn("TUF_REFERENCE_REQUIRED=1", workflow)
+        self.assertIn("-m unittest tests.test_tuf_vectors", workflow)
+
     def test_daily_workflow_keeps_every_poll_record(self):
         # The publisher writes poll.json itself, so a failed poll (exit 1) still leaves its record for review.
         workflow = (ROOT / ".github/workflows/daily-candidate.yml").read_text(encoding="utf-8")

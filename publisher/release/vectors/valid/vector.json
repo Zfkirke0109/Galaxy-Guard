@@ -1,0 +1,16 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "A complete, correctly signed repository.",
+  "name": "valid",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "accept",
+      "repository": "step-1",
+      "sha256": "f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311",
+      "target": "catalog.json",
+      "why": "All metadata verifies and the target matches its listing."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

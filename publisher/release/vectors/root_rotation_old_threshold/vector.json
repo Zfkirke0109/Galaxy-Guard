@@ -1,0 +1,16 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "Root 2 is signed only by its own new key.",
+  "name": "root_rotation_old_threshold",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "reject",
+      "repository": "step-1",
+      "sha256": null,
+      "target": "catalog.json",
+      "why": "Root 2 lacks a signature from the trusted root 1 key."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

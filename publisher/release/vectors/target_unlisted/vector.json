@@ -1,0 +1,16 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "The client asks for a target that targets.json does not list.",
+  "name": "target_unlisted",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "reject",
+      "repository": "step-1",
+      "sha256": null,
+      "target": "missing.json",
+      "why": "missing.json is not a listed target."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

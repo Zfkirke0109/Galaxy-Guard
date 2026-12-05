@@ -1,0 +1,16 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "targets.json is signed by the snapshot key instead of the targets key.",
+  "name": "targets_wrong_role",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "reject",
+      "repository": "step-1",
+      "sha256": null,
+      "target": "catalog.json",
+      "why": "The targets role threshold is not met."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

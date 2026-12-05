@@ -1,0 +1,16 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "The served target has the listed length but different bytes.",
+  "name": "target_hash_mismatch",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "reject",
+      "repository": "step-1",
+      "sha256": null,
+      "target": "catalog.json",
+      "why": "SHA-256 differs from the listing."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

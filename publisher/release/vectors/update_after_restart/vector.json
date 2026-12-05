@@ -1,0 +1,23 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "A second refresh, after a restart, moves every role to version 2.",
+  "name": "update_after_restart",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "accept",
+      "repository": "step-1",
+      "sha256": "f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311",
+      "target": "catalog.json",
+      "why": "First refresh."
+    },
+    {
+      "expect": "accept",
+      "repository": "step-2",
+      "sha256": "a17d970ce2e115f190cb11c4752750380651c3a00231d908b83b6f20a7f0302a",
+      "target": "catalog.json",
+      "why": "Newer versions of every role are accepted."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

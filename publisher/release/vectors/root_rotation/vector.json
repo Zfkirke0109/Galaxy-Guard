@@ -1,0 +1,16 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "Root rotates 1 -> 2 -> 3. Each new root is signed by the old and the new root key.",
+  "name": "root_rotation",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "accept",
+      "repository": "step-1",
+      "sha256": "f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311",
+      "target": "catalog.json",
+      "why": "Each rotation meets the thresholds of the trusted and the new root."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

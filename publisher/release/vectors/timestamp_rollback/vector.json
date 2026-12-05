@@ -1,0 +1,23 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "After trusting timestamp version 2, the repository serves version 1.",
+  "name": "timestamp_rollback",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "accept",
+      "repository": "step-1",
+      "sha256": "f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311",
+      "target": "catalog.json",
+      "why": "First refresh trusts timestamp version 2."
+    },
+    {
+      "expect": "reject",
+      "repository": "step-2",
+      "sha256": null,
+      "target": "catalog.json",
+      "why": "Timestamp version 1 is older than the trusted version 2."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}
