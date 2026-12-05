@@ -13,6 +13,7 @@
     <string name="stalled">The provider stopped sending data before the end of the file. Coverage is incomplete.</string>
     <string name="unavailable">The document is no longer available. Choose it again. Coverage is incomplete.</string>
     <string name="seed_failed">The local indicator database could not be verified or opened. No verdict is available.</string>
+    <string name="changed">The app changed while it was being checked, for example during an update. Check again. Coverage is incomplete.</string>
     <string name="oversize">This file exceeds the 256 MiB scan limit. Coverage is incomplete.</string>
     <string name="marker">Harmless project self-test marker recognized.</string>
     <string name="listed">Review this file. Its exact hash appears in the Échap surveillance-app dataset. This association alone does not establish malicious use.</string>

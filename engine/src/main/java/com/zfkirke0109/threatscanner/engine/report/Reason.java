@@ -10,5 +10,7 @@ public enum Reason {
     STALLED,
     UNAVAILABLE,
     DATABASE_UNAVAILABLE,
-    INTERRUPTED
+    INTERRUPTED,
+    /** An installed package was updated, replaced or removed during its read and again during the retry. */
+    CHANGED
 }

@@ -46,6 +46,7 @@ object ReportText {
         Reason.UNAVAILABLE -> R.string.unavailable
         Reason.DATABASE_UNAVAILABLE -> R.string.seed_failed
         Reason.INTERRUPTED -> R.string.interrupted
+        Reason.CHANGED -> R.string.changed
         null -> error("An incomplete report always has a reason")
     }
 }

@@ -15,6 +15,7 @@ import java.util.List;
 public final class EngineSelfTest {
     static final Class<?>[] SUITES = {
         DigestScannerTest.class,
+        PackageScanTest.class,
         ScanReportTest.class,
     };
 
