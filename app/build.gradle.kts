@@ -18,6 +18,19 @@ android {
         versionName = "0.1.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // Issue 08.3: two distribution channels with one application ID. The base channel, the default, sees only the
+    // apps that package visibility shows it. The inventory channel adds QUERY_ALL_PACKAGES in
+    // src/inventory/AndroidManifest.xml; Google Play allows it for antivirus apps after a Permissions Declaration Form.
+    flavorDimensions += "channel"
+    productFlavors {
+        create("base") {
+            dimension = "channel"
+            isDefault = true
+        }
+        create("inventory") {
+            dimension = "channel"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -64,6 +77,24 @@ tasks.withType<Test>().configureEach {
     inputs.dir(feedFixtures)
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dtuf.bridge.library=" + tufBridge.asFile.absolutePath) })
 }
+
+// Issue 08.3: with flavors, AGP names these tasks per channel. Each name below runs its task for every channel, so
+// the commands in the docs, in CI and in prompts/Claude_Master_Prompt.md keep their meaning.
+val channels = android.productFlavors.map { flavor -> flavor.name.replaceFirstChar(Char::uppercaseChar) }
+mapOf(
+    "testDebugUnitTest" to "test%sDebugUnitTest",
+    "lintDebug" to "lint%sDebug",
+    "assembleDebugAndroidTest" to "assemble%sDebugAndroidTest",
+    "connectedDebugAndroidTest" to "connected%sDebugAndroidTest",
+).forEach { (name, perChannel) ->
+    tasks.register(name) {
+        group = if (name.startsWith("assemble")) "build" else "verification"
+        description = "Runs " + channels.joinToString(" and ") { perChannel.format(it) } + "."
+        dependsOn(channels.map { perChannel.format(it) })
+    }
+}
+// Both channels install the same application ID, so their device tests take turns.
+tasks.named { it == "connectedInventoryDebugAndroidTest" }.configureEach { mustRunAfter("connectedBaseDebugAndroidTest") }
 
 /**
  * Issue 06: the TUF bridge for each Android ABI, cross-built with the pinned NDK for the app's minSdk. Build paths

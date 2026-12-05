@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The inventory channel (issue 08.3). Checking installed apps against malware indicators is this app's core purpose,
+  and from Android 11 that needs visibility of every app installed for the user. Google Play lists antivirus as a
+  permitted use of QUERY_ALL_PACKAGES, subject to its Permissions Declaration Form: publish this channel there only
+  with an approved declaration. The base channel does without it, and its results say how many apps they cover.
+  The app lists packages only when the user starts a check, and keeps the results on the phone, in memory.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+</manifest>

@@ -24,12 +24,17 @@ class InventoryScopeTest {
         assertTrue(InventoryScope.allAppsVisible(sdkInt = 37, queryAllPackages = true))
     }
 
+    /**
+     * The test runs in both channels, and Robolectric grants neither of them anything by itself. On a device the
+     * inventory channel holds QUERY_ALL_PACKAGES from installation and the base channel never does (ChannelScopeTest
+     * in each channel's device tests).
+     */
     @Test
     fun theScopeFollowsWhatThisBuildHolds() {
         val context = RuntimeEnvironment.getApplication()
-        // This test runs in the base channel, whose manifest does not request QUERY_ALL_PACKAGES.
+        shadowOf(context).denyPermissions(InventoryScope.QUERY_ALL_PACKAGES)
         assertEquals(InventoryScope(visible = 5, allApps = false), InventoryScope.of(context, 5))
-        shadowOf(context).grantPermissions("android.permission.QUERY_ALL_PACKAGES")
+        shadowOf(context).grantPermissions(InventoryScope.QUERY_ALL_PACKAGES)
         assertEquals(InventoryScope(visible = 5, allApps = true), InventoryScope.of(context, 5))
     }
 }

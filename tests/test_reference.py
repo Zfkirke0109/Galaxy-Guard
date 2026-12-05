@@ -560,6 +560,20 @@ class ProjectTests(unittest.TestCase):
                      ":app:assembleDebugAndroidTest", ":app:lintDebug"):
             self.assertIn(task + " ", gradle + " ", task)
 
+    def test_ci_checks_and_keeps_the_apk_of_each_channel(self):
+        # Issue 08.3: the base and inventory channels are product flavors, each with its own APK path. CI checks
+        # both for 16 KiB pages (zipalign fails on a missing file) and keeps both.
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        zipalign = [line for line in workflow.splitlines() if "zipalign" in line and " -c -P 16 4 " in line]
+        upload = workflow[workflow.index("actions/upload-artifact"):]
+        upload = upload[:upload.index("\n      - ")]
+        for channel in ("base", "inventory"):
+            apk = f"app/build/outputs/apk/{channel}/debug/app-{channel}-debug.apk"
+            self.assertEqual(len([line for line in zipalign if line.endswith(" " + apk)]), 1, apk)
+            self.assertIn(apk, upload)
+        self.assertEqual(len(zipalign), 2)
+        self.assertNotIn("apk/debug/app-debug.apk", workflow)
+
     def test_ci_checks_tuf_vectors_against_the_reference(self):
         # Without python-tuf the reference tests skip; CI installs the hash-locked set and makes a skip fail.
         workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
@@ -619,6 +633,30 @@ class ProjectTests(unittest.TestCase):
             ET.parse(path)
         self.assertEqual(manifest.find("application").get(ns + "allowBackup"), "false")
         self.assertEqual(manifest.find("application/activity").get(ns + "exported"), "true")
+
+    def test_only_the_inventory_channel_requests_broad_package_visibility(self):
+        # Issue 08.3. Google Play allows QUERY_ALL_PACKAGES for antivirus apps after a Permissions Declaration Form,
+        # so only the optional inventory channel requests it. The base channel, the default, does without, and its
+        # checks of installed apps state that they cover only the apps Android shows it.
+        import re
+        ns = "{http://schemas.android.com/apk/res/android}"
+        tools = "{http://schemas.android.com/tools}"
+        build = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertTrue('flavorDimensions += "channel"' in build, "app/build.gradle.kts has no channel dimension")
+        self.assertTrue(re.search(r'create\("base"\) \{\s*dimension = "channel"\s*isDefault = true\s*\}', build),
+                        "the base channel is not the default flavor")
+        self.assertTrue(re.search(r'create\("inventory"\) \{\s*dimension = "channel"\s*\}', build),
+                        "there is no inventory flavor")
+        requested = {}
+        for path in sorted((ROOT / "app/src").glob("*/AndroidManifest.xml")):
+            uses = ET.parse(path).getroot().iter("uses-permission")
+            requested[path.parent.name] = [p.get(ns + "name") for p in uses if p.get(tools + "node") is None]
+        # The inventory manifest adds this one permission and nothing else.
+        inventory = ET.parse(ROOT / "app/src/inventory/AndroidManifest.xml").getroot()
+        self.assertEqual([child.tag for child in inventory], ["uses-permission"])
+        self.assertEqual(requested.pop("inventory"), ["android.permission.QUERY_ALL_PACKAGES"])
+        for source_set, names in requested.items():
+            self.assertNotIn("android.permission.QUERY_ALL_PACKAGES", names, source_set)
 
     def test_fixture_provider_is_debug_only_and_private(self):
         # Instrumented scan tests read scripted documents through a real ContentResolver.

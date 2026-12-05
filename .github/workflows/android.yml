@@ -27,12 +27,17 @@ jobs:
       # The app's Robolectric tests run on JDK 21 (Android 17's platform jar is Java 21 bytecode); the build stays on 17.
       - run: bash gradlew --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
       # tufBridgeAndroid already refuses a library with a LOAD segment under 16 KiB; this checks its place in the APK.
+      # Each channel (issue 08.3) has its own APK; zipalign also fails if one is missing.
       - name: Check that the packaged native libraries are stored for 16 KiB pages
-        run: '"$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk'
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/base/debug/app-base-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/inventory/debug/app-inventory-debug.apk
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/base/debug/app-base-debug.apk
+            app/build/outputs/apk/inventory/debug/app-inventory-debug.apk
           if-no-files-found: error
       - name: Run the upstream TUF conformance suite against the bridge
         uses: theupdateframework/tuf-conformance@bb7eb058854f3086f9ea06e0c80a716147641093 # main, 2026-11-30

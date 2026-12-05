@@ -11,7 +11,8 @@ import org.robolectric.RuntimeEnvironment
 
 /**
  * What the app asks for and exposes, read from the merged manifest so that library additions count. The
- * permission list is the allowlist in docs/Execution_Plan.md (section 6) for the base channel with updates.
+ * permission list is the allowlist in docs/Execution_Plan.md (section 6): the base channel with updates, plus what
+ * [ChannelPermissions] adds for the channel under test. The test runs once per channel.
  */
 @RunWith(RobolectricTestRunner::class)
 class MergedManifestPermissionsTest {
@@ -31,7 +32,7 @@ class MergedManifestPermissionsTest {
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.WAKE_LOCK",
                 "android.permission.RECEIVE_BOOT_COMPLETED",
-            ),
+            ) + ChannelPermissions.added,
             info.requestedPermissions.orEmpty().toSortedSet(),
         )
     }
