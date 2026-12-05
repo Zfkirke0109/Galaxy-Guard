@@ -496,6 +496,41 @@ class AccuracyTests(unittest.TestCase):
             evaluate.evaluate([row])
 
 
+def elf64(*loads, machine=183):
+    """A minimal little-endian ELF64 shared object with the given (offset, vaddr, align) PT_LOAD headers."""
+    import struct
+    header = b"\x7fELF" + bytes([2, 1, 1]) + bytes(9)
+    header += struct.pack("<HHIQQQIHHHHHH", 3, machine, 1, 0, 64, 0, 0, 64, 56, len(loads), 0, 0, 0)
+    phdrs = b"".join(struct.pack("<IIQQQQQQ", 1, 5, off, vaddr, vaddr, 16, 16, align) for off, vaddr, align in loads)
+    return header + phdrs
+
+
+class ElfAlignmentTests(unittest.TestCase):
+    def check(self, data):
+        from tools import check_elf_alignment
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "libx.so"
+            path.write_bytes(data)
+            return check_elf_alignment.check(path)
+
+    def test_16k_aligned_load_segments_pass(self):
+        result = self.check(elf64((0, 0, 0x4000), (0x4000, 0x8000, 0x4000)))
+        self.assertEqual((result["ok"], result["min_align"], result["loads"]), (True, 0x4000, 2))
+
+    def test_4k_alignment_fails(self):
+        result = self.check(elf64((0, 0, 0x4000), (0x1000, 0x5000, 0x1000)))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["min_align"], 0x1000)
+
+    def test_offset_and_address_must_agree_modulo_alignment(self):
+        self.assertFalse(self.check(elf64((0, 0, 0x4000), (0x4100, 0x8000, 0x4000)))["ok"])
+
+    def test_not_an_elf64_little_endian_file(self):
+        for data in (b"", b"MZ" + bytes(62), elf64((0, 0, 0x4000))[:20]):
+            with self.subTest(data=data[:4]), self.assertRaises(ValueError):
+                self.check(data)
+
+
 class ProjectTests(unittest.TestCase):
     def test_wrapper_matches_published_checksums(self):
         wrapper = ROOT / "gradle/wrapper/gradle-wrapper.jar"
