@@ -29,6 +29,12 @@
     <string name="check_apps">Check installed apps</string>
     <string name="stop_apps">Stop checking apps</string>
     <string name="apps_ready">Checks the APK files of the apps installed for this user that this app can see. The check runs on this phone only.</string>
+    <!-- The prominent disclosure that Google Play requires before an app reads the list of installed apps. -->
+    <string name="apps_disclosure_title">Check installed apps?</string>
+    <string name="apps_disclosure_visible">To look for known malware, this app reads the list of apps installed for this user that Android lets it see, with each app\'s version and APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
+    <string name="apps_disclosure_all">To look for known malware, this app reads the list of every app installed for this user, with each app\'s version and APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
+    <string name="apps_disclosure_allow">Allow and check</string>
+    <string name="apps_disclosure_decline">Not now</string>
     <string name="apps_listing">Listing installed apps…</string>
     <string name="apps_progress">Checking installed apps: %1$d of %2$d…</string>
     <string name="apps_stopping">Stopping after the current app…</string>

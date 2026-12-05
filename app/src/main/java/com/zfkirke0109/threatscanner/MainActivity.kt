@@ -1,5 +1,6 @@
 package com.zfkirke0109.threatscanner
 
+import android.app.AlertDialog
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -11,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.zfkirke0109.threatscanner.packages.InventoryConsent
+import com.zfkirke0109.threatscanner.packages.InventoryScope
 import com.zfkirke0109.threatscanner.packages.InventoryState
 import com.zfkirke0109.threatscanner.packages.InventoryText
 import java.time.Instant
@@ -25,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.scan(uri)
     }
+    private var notice: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +48,7 @@ class MainActivity : ComponentActivity() {
         val apps = findViewById<TextView>(R.id.apps_status)
         pick.setOnClickListener { picker.launch(arrayOf("*/*")) }
         cancel.setOnClickListener { model.cancel() }
-        checkApps.setOnClickListener { inventoryModel.check() }
+        checkApps.setOnClickListener { checkInstalledApps() }
         stopApps.setOnClickListener { inventoryModel.stop() }
         // One read at a time: a file scan and a check of installed apps do not run together.
         val controls = {
@@ -71,6 +75,33 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // The 72-hour warning depends on the time, so look again whenever the screen returns.
         updatesModel.refresh()
+    }
+
+    override fun onDestroy() {
+        // Closing the notice with its screen is not consent; the user is asked again at the next check.
+        notice?.dismiss()
+        super.onDestroy()
+    }
+
+    /** Checks installed apps once the user has accepted the notice about the list of apps (InventoryConsent). */
+    private fun checkInstalledApps() {
+        if (notice != null) return
+        val consent = InventoryConsent.of(this)
+        if (consent.given) {
+            inventoryModel.check()
+            return
+        }
+        // Only "Allow and check" is consent. "Not now", back and a tap outside the notice close it.
+        notice = AlertDialog.Builder(this)
+            .setTitle(R.string.apps_disclosure_title)
+            .setMessage(if (InventoryScope.allAppsVisible(this)) R.string.apps_disclosure_all else R.string.apps_disclosure_visible)
+            .setPositiveButton(R.string.apps_disclosure_allow) { _, _ ->
+                consent.give()
+                inventoryModel.check()
+            }
+            .setNegativeButton(R.string.apps_disclosure_decline, null)
+            .setOnDismissListener { notice = null }
+            .show()
     }
 
     private fun showUpdates() {

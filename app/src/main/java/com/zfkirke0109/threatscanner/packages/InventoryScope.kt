@@ -18,9 +18,10 @@ data class InventoryScope(val visible: Int, val allApps: Boolean) {
 
         fun allAppsVisible(sdkInt: Int, queryAllPackages: Boolean): Boolean = sdkInt < Build.VERSION_CODES.R || queryAllPackages
 
-        fun of(context: Context, visible: Int): InventoryScope = InventoryScope(
-            visible,
-            allAppsVisible(Build.VERSION.SDK_INT, context.checkSelfPermission(QUERY_ALL_PACKAGES) == PackageManager.PERMISSION_GRANTED),
-        )
+        /** Whether this build, on this phone, sees every app installed for its user. */
+        fun allAppsVisible(context: Context): Boolean =
+            allAppsVisible(Build.VERSION.SDK_INT, context.checkSelfPermission(QUERY_ALL_PACKAGES) == PackageManager.PERMISSION_GRANTED)
+
+        fun of(context: Context, visible: Int): InventoryScope = InventoryScope(visible, allAppsVisible(context))
     }
 }

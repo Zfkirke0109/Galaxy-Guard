@@ -91,7 +91,7 @@ Design rules carried from the contracts:
 | `base` + updates (06–07) | above + `INTERNET`, plus WorkManager's merged `ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED`. The manifest removes WorkManager's `FOREGROUND_SERVICE` and `SystemForegroundService`, because no worker runs in the foreground. | Update client, WorkManager library |
 | `inventory` flavor (08, optional) | above + `QUERY_ALL_PACKAGES` | Separate manifest, Play declaration required |
 
-`MergedManifestPermissionsTest` (issue 07) reads the merged manifest of the debug unit-test variant and compares its permissions with this allowlist and its exported components with a system-only list. The release manifest is the same without the debug fixture provider. `tests/test_reference.py` checks the main manifest's declarations and removals. No channel requests all-files access, accessibility, VPN, device admin or notification-listener access.
+`MergedManifestPermissionsTest` (issue 07) reads the merged manifest of each channel's debug unit-test variant (issue 08). It compares the permissions with this allowlist, where `ChannelPermissions` names the inventory channel's addition, and the exported components with a system-only list. The release manifests are the same without the debug fixture provider; checkpoint 7 inspected both. `tests/test_reference.py` checks the main manifest's declarations and removals, and that only `app/src/inventory/AndroidManifest.xml` requests `QUERY_ALL_PACKAGES`. Both channels show a notice and ask for consent before the first check of installed apps, because Play regards that list as personal and sensitive information. No channel requests all-files access, accessibility, VPN, device admin or notification-listener access.
 
 ## 7. Cross-cutting policies
 
@@ -186,7 +186,7 @@ Steps: 07.1 `UpdateScheduler` unique periodic work (24 h, network constraint, op
 
 ### Issue 08 · Installed apps within declared scope (depends on 02, 05)
 
-Steps: 08.1 `InstalledArtifactSource` (visible packages of the current user; base + `splitSourceDirs`; version code and `lastUpdateTime` snapshot before/after); 08.2 scope summary (visible count, filtered/other-profile limits); 08.3 optional `inventory` flavor with `QUERY_ALL_PACKAGES`; 08.4 merged-manifest allowlist test. **Failing tests.** `SplitInventoryTest` (benign split-only fixture → split-specific result), package-changed-mid-scan → one retry then “changed”. **Acceptance.** No invented coverage for invisible or unreadable apps.
+Steps: 08.1 `InstalledArtifactSource` (visible packages of the current user; base + `splitSourceDirs`; version code and `lastUpdateTime` snapshot before/after); 08.2 scope summary (visible count, filtered/other-profile limits); 08.3 optional `inventory` flavor with `QUERY_ALL_PACKAGES`; 08.4 merged-manifest allowlist test; 08.5 (added at checkpoint 7) a notice and consent before the first check, which Play's policy for `QUERY_ALL_PACKAGES` requires. **Failing tests.** `SplitInventoryTest` (benign split-only fixture → split-specific result), package-changed-mid-scan → one retry then “changed”. **Acceptance.** No invented coverage for invisible or unreadable apps.
 
 ### Issue 09 · Trustworthy APK identity (depends on 05, 08)
 

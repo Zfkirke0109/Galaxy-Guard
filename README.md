@@ -39,13 +39,16 @@ With JDK 17, Android SDK 37, NDK 28.2.13676358, and Rust 1.85 or later with the 
 ./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
-Open the debug app and choose either harmless fixture through Android's file picker. The app requests no runtime permissions. Its manifest declares `INTERNET` for signed updates, and WorkManager merges `ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED`. A build has an update path only when it is given `-PupdateRepository=<https URL>` and `-PupdateRoot=<root.json>`; without them it scans with the bundled data. See the [security and compliance self-assessment](docs/Security_and_Compliance.md). The expected APK path, CI recipe and stock S26 verification steps are in the Android guide.
+Open the debug app and choose either harmless fixture through Android's file picker. The app requests no runtime permissions. Its manifest declares `INTERNET` for signed updates, and WorkManager merges `ACCESS_NETWORK_STATE`, `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED`.
+
+The build makes two channels of the app. The base channel, the default, checks only the installed apps that Android shows it, and its results say so. The inventory channel also requests `QUERY_ALL_PACKAGES`, so that "Check installed apps" covers every app of the user. Google Play allows that permission for antivirus apps only after a Permissions Declaration Form. Both channels show a notice and ask for consent before their first check of installed apps. `:app:testDebugUnitTest`, `:app:assembleDebugAndroidTest` and `:app:lintDebug` run for both channels. A build has an update path only when it is given `-PupdateRepository=<https URL>` and `-PupdateRoot=<root.json>`; without them it scans with the bundled data. See the [security and compliance self-assessment](docs/Security_and_Compliance.md). The expected APK path, CI recipe and stock S26 verification steps are in the Android guide.
 
 ## What ships
 
 | Included now | Planned for release |
 |---|---|
-| Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation | Visible installed-app inventory, split APKs, signature verification and scoped rules |
+| Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation | Signature verification of installed apps, scoped rules and archive members |
+| Checks of installed apps' base and split APKs with their scope, a re-read on change, and a notice and consent before the first check; base and inventory channels | A Play Permissions Declaration for the inventory channel's `QUERY_ALL_PACKAGES` |
 | Attributed, pinned SQLite seed and normalized hash list, metadata-only candidate builder and read-only daily GitHub workflow | Protected publisher with production TUF keys and a production update host |
 | TUF-verified updates (tough), atomic activation, daily and manual checks with a status section, tested against a local signed feed | Third-party notices in the APK and device results on the S26 |
 | Host scanner, test corpus of harmless text, portable digest tests and metric calculator | Blinded evaluation, false-positive reporting and measured Android release claims |
