@@ -517,6 +517,14 @@ class ProjectTests(unittest.TestCase):
             text = (ROOT / doc).read_text(encoding="utf-8")
             self.assertNotIn(f'"platforms;android-{level}"', text, doc)
 
+    def test_ci_runs_the_app_unit_tests_and_builds_the_device_tests(self):
+        # ScanControllerTest runs on the JVM and DocumentScanTest must at least compile on every push.
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        gradle = next(line for line in workflow.splitlines() if "gradlew" in line)
+        for task in (":engine:check", ":app:testDebugUnitTest", ":app:assembleDebug",
+                     ":app:assembleDebugAndroidTest", ":app:lintDebug"):
+            self.assertIn(task + " ", gradle + " ", task)
+
     def test_daily_workflow_keeps_every_poll_record(self):
         # The publisher writes poll.json itself, so a failed poll (exit 1) still leaves its record for review.
         workflow = (ROOT / ".github/workflows/daily-candidate.yml").read_text(encoding="utf-8")

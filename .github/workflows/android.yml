@@ -17,7 +17,7 @@ jobs:
       - run: python3 tools/verify.py
       - name: Install the pinned Android SDK targets
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"'
-      - run: bash gradlew --no-daemon :engine:check :app:assembleDebug :app:lintDebug
+      - run: bash gradlew --no-daemon :engine:check :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: android-debug

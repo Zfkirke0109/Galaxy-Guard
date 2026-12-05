@@ -36,7 +36,7 @@ The expected result is `SOURCE_LISTED` with `digest_lookup_only` coverage. It id
 With JDK 17 and Android SDK 37 installed, build the development APK:
 
 ```sh
-./gradlew :engine:check :app:assembleDebug :app:lintDebug
+./gradlew :engine:check :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
 Open the debug app and choose either harmless fixture through Android's file picker. The starter's main manifest requests no permissions. Check the merged manifest when building a distribution variant. The expected APK path, CI recipe and stock S26 verification steps are in the Android guide.

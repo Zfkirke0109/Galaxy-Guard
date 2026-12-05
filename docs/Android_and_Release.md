@@ -30,10 +30,10 @@ Use JDK 17 and Android SDK Platform 37. AGP 9.3.0 has a Gradle 9.5.0 baseline an
 ```sh
 python3 tools/verify.py
 sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
-./gradlew :engine:check :app:assembleDebug :app:lintDebug
+./gradlew :engine:check :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
-The expected APK path is `app/build/outputs/apk/debug/app-debug.apk`. `.github/workflows/android.yml` contains the equivalent CI build and artifact step. An executed green build, APK hash and device launch are the verification required for issue 01.
+The expected APK path is `app/build/outputs/apk/debug/app-debug.apk`. The instrumented-test APK is `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. With a device or emulator attached, `./gradlew :app:connectedDebugAndroidTest` installs both and runs `DocumentScanTest`. `.github/workflows/android.yml` contains the equivalent CI build and artifact step. CI builds the instrumented tests but doesn't run them, because it has no device. An executed green build, APK hash and device launch are the verification required for issue 01.
 
 ## Test the stock S26
 
