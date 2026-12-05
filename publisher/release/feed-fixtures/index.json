@@ -1,0 +1,80 @@
+{
+  "base_url": "https://feed.invalid/",
+  "keys": "Test-only Ed25519 keys from fixed public seeds in publisher/release/sign_feed.py.",
+  "schema": 1,
+  "steps": [
+    {
+      "catalog_sha256": "231758bf5ee7bf74ef51eb48b6215649cbd97ba32c35bc69e8e1f03e06c4710f",
+      "description": "Generation 2 replaces the bundled seed.",
+      "generation": 2,
+      "name": "a",
+      "repository": "step-1",
+      "tuf": "accept"
+    },
+    {
+      "catalog_sha256": "6affc57850fa94c2245c9c7fdf020e4706dfbbe5139b037bcfd0408383c37b0e",
+      "description": "Generation 3 adds a test indicator, but the served record file was altered.",
+      "generation": 3,
+      "name": "b-tampered",
+      "repository": "step-2",
+      "tuf": "reject"
+    },
+    {
+      "catalog_sha256": "6affc57850fa94c2245c9c7fdf020e4706dfbbe5139b037bcfd0408383c37b0e",
+      "description": "The same repository state, served intact.",
+      "generation": 3,
+      "name": "b",
+      "repository": "step-3",
+      "tuf": "accept"
+    },
+    {
+      "catalog_sha256": "6affc57850fa94c2245c9c7fdf020e4706dfbbe5139b037bcfd0408383c37b0e",
+      "description": "Generation 3 again, under newer metadata versions.",
+      "generation": 3,
+      "name": "b-replay",
+      "repository": "step-4",
+      "tuf": "accept"
+    },
+    {
+      "catalog_sha256": "d0229399811fe90baf66f4a339b57ce25748aaa69dd9953c3650abc82ff50111",
+      "description": "Generation 4 withdraws the test indicator.",
+      "generation": 4,
+      "name": "c",
+      "repository": "step-5",
+      "tuf": "accept"
+    },
+    {
+      "catalog_sha256": "6affc57850fa94c2245c9c7fdf020e4706dfbbe5139b037bcfd0408383c37b0e",
+      "description": "Generation 3 again after generation 4.",
+      "generation": 3,
+      "name": "older",
+      "repository": "step-6",
+      "tuf": "accept"
+    },
+    {
+      "catalog_sha256": "ed12655d34a5452628b494211d6caaec01d1b0ff264b3ae798508c4c4c57cfb2",
+      "description": "A different generation 4.",
+      "generation": 4,
+      "name": "conflict",
+      "repository": "step-7",
+      "tuf": "accept"
+    },
+    {
+      "catalog_sha256": "f4d341a797b0e2e659bdc678bd080e3c86b644d9b448099d82ed62de29370561",
+      "description": "Generation 5 under an expired timestamp.",
+      "generation": 5,
+      "name": "expired",
+      "repository": "step-8",
+      "tuf": "reject"
+    },
+    {
+      "catalog_sha256": "f4d341a797b0e2e659bdc678bd080e3c86b644d9b448099d82ed62de29370561",
+      "description": "Generation 5 under valid metadata.",
+      "generation": 5,
+      "name": "d",
+      "repository": "step-9",
+      "tuf": "accept"
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

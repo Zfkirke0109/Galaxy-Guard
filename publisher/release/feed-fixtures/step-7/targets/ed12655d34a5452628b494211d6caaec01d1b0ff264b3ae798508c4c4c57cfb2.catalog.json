@@ -1,0 +1,24 @@
+{
+  "data_as_of": "2026-12-03T00:00:00Z",
+  "generation": 4,
+  "min_reader": 1,
+  "schema": 1,
+  "sources": [
+    {
+      "attribution": "Synthetic fixture data",
+      "canonical_sha256": "e0356bee847f5d26e43b41e83ffad9ee2a40081ec62b8eadfbf7b543679779bc",
+      "count": 3,
+      "id": "alpha",
+      "independence_group": "alpha",
+      "input_sha256": "7e16adb52b5d60180a0679fb2bd053691bef1f027483aa04c93bae80e89f186e",
+      "license": "CC0-1.0",
+      "revision": "fixture-generation-4",
+      "scope": "Synthetic digests for the signed update round trip",
+      "source_date": "2026-12-03T00:00:00Z",
+      "target": "alpha.sha256",
+      "transformation": "Synthetic test digests; no real samples.",
+      "upstream": "https://feed.invalid/alpha"
+    }
+  ],
+  "withdrawals": []
+}

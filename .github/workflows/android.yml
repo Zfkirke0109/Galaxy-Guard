@@ -15,11 +15,11 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
       - run: python3 tools/verify.py
-      - name: Check the TUF vectors against the python-tuf reference
+      - name: Check the TUF vectors and the signed feed against the python-tuf reference
         run: |
           python3 -m venv "$RUNNER_TEMP/tuf"
           "$RUNNER_TEMP/tuf/bin/pip" install --require-hashes --no-deps -r publisher/release/requirements.txt
-          TUF_REFERENCE_REQUIRED=1 "$RUNNER_TEMP/tuf/bin/python" -m unittest tests.test_tuf_vectors -v
+          TUF_REFERENCE_REQUIRED=1 "$RUNNER_TEMP/tuf/bin/python" -m unittest tests.test_tuf_vectors tests.test_sign_feed -v
       - name: Install the pinned Android SDK targets
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"'
       # The app's Robolectric tests run on JDK 21 (Android 17's platform jar is Java 21 bytecode); the build stays on 17.

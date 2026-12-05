@@ -1,4 +1,4 @@
-# python-tuf reference for the TUF vectors (issue 03). Not used by the app or the publisher.
+# python-tuf for the TUF vectors (issue 03) and the signed feed (issue 06). Not used by the app.
 # Install: python3 -m pip install --require-hashes --no-deps -r publisher/release/requirements.txt
 # Hashes cover every file PyPI publishes for each pinned release.
 tuf==7.0.1 \

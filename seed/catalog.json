@@ -1,0 +1,24 @@
+{
+  "data_as_of": "2026-10-20T19:19:33Z",
+  "generation": 1,
+  "min_reader": 1,
+  "schema": 1,
+  "sources": [
+    {
+      "attribution": "Julien Voisin and Tek for Échap, and repository contributors",
+      "canonical_sha256": "3544e17a80e5a7b8e8432ddcd3f6eb5b2fa1830bd045fcf7f93e1cfbf14224c7",
+      "count": 3228,
+      "id": "echap",
+      "independence_group": "echap",
+      "input_sha256": "15012b7c5746d90d3bcf49638569dc01eba5faff00ec64c7c803cbc79a54352f",
+      "license": "CC-BY-4.0",
+      "revision": "426156175adc84af7fbdd41486c046f9ecb40436",
+      "scope": "Exact whole-file SHA-256 values of Android surveillance (stalkerware) apps",
+      "source_date": "2026-10-20T19:19:33Z",
+      "target": "echap.sha256",
+      "transformation": "Retained only the whole-file SHA256 column. Lowercased, deduplicated and sorted.",
+      "upstream": "https://github.com/AssoEchap/stalkerware-indicators/blob/426156175adc84af7fbdd41486c046f9ecb40436/samples.csv"
+    }
+  ],
+  "withdrawals": []
+}
