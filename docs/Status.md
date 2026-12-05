@@ -5,8 +5,8 @@
 - Branch `work/execution` is pushed to `Zfkirke0109/Galaxy-Guard` (public). `main` holds the unmodified handoff snapshot (commit 3e7bed9). The draft pull request into `main` could not be opened from this session: GitHub answered 403 "Resource not accessible by integration". Open it from the branch page, or reconnect GitHub for Claude and install the Claude GitHub App on the repository.
 - Plan: `docs/Execution_Plan.md` (issues 01–14 in dependency order). Baseline: `docs/Implementation_Plan.md`.
 - Done since checkpoint 2: CI runs the app's JVM tests and builds the instrumented tests (ef64e30). Issue 03, the update trust root, is done on the host: 979a9de, 7e2209f, f0f71ce and 744cfb1, plus the decision record `docs/Update_Client_Decision.md`. See checkpoint 3.
-- In progress: issue 05, the production evidence store (`app/src/main/java/com/zfkirke0109/threatscanner/data/`). 05.1 and 05.2 are committed: schema v2, the bundled seed as generation 1, and an importer that activates a whole generation or nothing. Their 12 Robolectric tests pass.
-- Next step: 05.3. Write the failing tests for withdrawals and multi-source evidence (an alternate source survives a source-specific withdrawal) and for reader pinning (a scan begun before activation sees one generation). Then 05.4: the app reads the store instead of `SeedIndex`.
+- Done since checkpoint 3: issue 05, the production evidence store, on the host: 4093c19 and 0726aaf. See checkpoint 4.
+- Next step: issue 06, a signed feed round trip on this host. Start with 06.1 and a failing test: `publisher/release/build_catalog.py` builds `catalog.json` and the record targets from a candidate and signs them with python-tuf, using ephemeral keys in a temporary directory. The catalog's per-source fields that schema v2 does not store yet (input digest, retrieval time, license, attribution, scope, independence group) go into `source_revision` before any release ships v2.
 - Waiting on a device: the fixture test and `DocumentScanTest` (issues 01 and 02). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 2:
   1. `adb install -r app/build/outputs/apk/debug/app-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
   2. `adb shell am instrument -w com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner`.
@@ -20,7 +20,8 @@
 | Single-file scan contract | Engine, state machine, app wiring and `tools/scan.py` parity are done. The instrumented tests compile but have not run on a device (issue 02). |
 | Reproducible intelligence candidates | Done (issue 04): source registry, poll record, diff, gates and withdrawals. A live replay matched the seed byte for byte. |
 | Update trust | tough 0.24.0 behind `native/tuf-bridge` is selected (issue 03, `docs/Update_Client_Decision.md`). It matches python-tuf on all 16 reference steps, and the upstream conformance suite passes 90 of 119 tests; each of the 29 expected failures has a recorded cause. It is not packaged in the APK, and online activation stays off. |
-| Signed feed and client updater | Pending issues 05–07. |
+| Evidence store | Done on the host (issue 05): schema v2 with generations, atomic activation, withdrawals and reader pins, tested on Android's SQLite classes under Robolectric. The app looks digests up in it. |
+| Signed feed and client updater | Pending issues 06–07. Until then the store holds only the bundled seed. |
 | Threat accuracy and public release | Pending independent evidence, issues 12–14. |
 
 ## Checkpoint log
@@ -162,4 +163,52 @@ Here `$REPO` is the absolute path of this checkout, with the clone and venv besi
 - Pull request: GitHub refused to create it from this session (403 "Resource not accessible by integration"). Pushing works. See the resume point.
 - `api.github.com` is blocked in this container, so `publisher/build_feed.py --latest` and `--revision` cannot run here, and GitHub Actions results cannot be read. GitHub Actions can run the publisher, and the pinned CSV can be replayed locally.
 - Bridge runs on API 28 and API 37 (issue 03 acceptance) are part of the device and emulator blockers above.
-- Maven Central intermittently answers HTTP 429. Builds here use a retry wrapper with `--max-workers=1`.
+- Maven Central intermittently answers HTTP 429. Builds here use a retry wrapper, with `--max-workers=1` or Gradle's repository retry properties (`-Dorg.gradle.internal.repository.max.retries=12 -Dorg.gradle.internal.repository.initial.backoff=1500`).
+
+### 2026-12-05 · Issue 05, checkpoint 4
+
+**Test harness.** Robolectric 4.18.1 runs the app's JVM tests on the Android 17 platform jar (`android-all-instrumented` `17-robolectric-16653203-i7`). The tests use Android's own `SQLiteDatabase` and `SQLiteOpenHelper` over Robolectric's native SQLite and real files. That jar is Java 21 bytecode (class file version 65). The app's test tasks therefore use a JDK 21 toolchain launcher while the build keeps its own JDK. CI passes `-Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64`. Robolectric downloads the 249 MB platform jar from Maven Central on first use. Version 4.18.1 is the latest stable release, and it already supports SDK 37.
+
+**Issue 05: production evidence store (done on the host; device runs blocked)**
+
+| Step | Commit | Failing test first | Result |
+|---|---|---|---|
+| 05.1 schema v2, generation 1 | 4093c19 | `GenerationMigrationTest`: a compile error, then 3 failures against stubs (no active generation, no database file) | `EvidenceStore` creates `noBackupFilesDir/evidence.db` at schema v2 with WAL, foreign keys and versioned migrations. `BundledSeed` imports the canonical list and `provenance.json` as generation 1. Generation 1 holds exactly the 3,228 rows of the v1 file, under canonical digest `3544e17a…`. It answers after a restart without a second import. The lookup plan is `SEARCH artifact_evidence USING PRIMARY KEY (generation=? AND sha256=?)`. |
+| 05.2 importer | 4093c19 | `GenerationImporterTest`: 8 of 9 failed against an importer without checks; the happy path passed | Metadata is checked before any record is read. Records must be canonical. Count and digest must equal the signed values. Activation happens in the import transaction. Replays, stale and conflicting generations are handled. A read failure, a process death, low free space and SQLITE_FULL each leave generation 1 active and answering. |
+| 05.3 withdrawals, pins | 0726aaf | `SourceWithdrawalTest` (3) and `ReaderPinningTest` (4): 5 failed. 2 passed from the start (queries name their generation; WAL readers have their own connections); they now guard collection | An alternate source keeps a digest one source withdraws. A source that lists what it withdraws is refused. A reader keeps its generation across an activation. Retired generations are deleted after activation and at open once no reader holds them. Lookups answer while an import is writing. |
+| 05.4 app | 0726aaf | `StoreLookupTest` (4), `AppEvidenceTest` (2): 6 failed against stubs. One failed only on a wrong byte count; it now also requires a complete scan before the multi-source import | `ThreatScannerApp` holds one store per process. `StoreLookup` maps the pinned generation onto the engine. Both harmless fixtures run through `DocumentScan` against generation 1: SELF_TEST and NO_KNOWN_MATCH, stamped `echap@4261561`, 3,228 indicators, generation 1. The starter's seed copy is deleted on upgrade. `SeedIndex` is removed, and the APK no longer packages `indicators.sqlite`. |
+
+The process-death test copies `evidence.db` and its WAL halfway through the import transaction, after 30,000 of 40,000 records. The WAL was empty when the import started and held uncommitted pages at the copy. Opening the copy is what a restart after a kill sees. SQLite ignored the uncommitted pages, generation 1 answered, and a fresh import of generation 2 then activated. Killing a real process on a device belongs to the device matrix (issue 13).
+
+The full-disk test limits the database to 8 pages above its size with `PRAGMA max_page_count`. SQLite rolled the whole transaction back by itself. Android's `endTransaction()` then failed with "cannot rollback - no transaction is active" and hid the original `SQLiteFullException`. `EvidenceStore.write` now reports the original exception, and the import returns `Deferred(LOW_SPACE)`.
+
+Gate at 0726aaf:
+- `python3 tools/verify.py`: 49 Python tests (1 skipped without python-tuf), 69 Java engine checks in 9 tests.
+- `./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug` passed with JDK 21. It passed again from scratch (`--rerun-tasks --no-daemon`) with Gradle on JDK 17 and the test JVM found through `JAVA_HOME_21_X64`, as CI runs it.
+  - 46 JVM tests, no failures. The app ran 35: `ScanControllerTest` 10, `GenerationImporterTest` 9, `GenerationMigrationTest` 3, `ReaderPinningTest` 4, `SourceWithdrawalTest` 3, `StoreLookupTest` 4, `AppEvidenceTest` 2. `:update` ran 11.
+  - Lint: 0 errors, 7 warnings. The two new ones are `UsableSpace` on the importer's free-space probe; see the decisions.
+- The APK's assets are `echap.sha256` and `provenance.json`.
+
+APK checksums:
+- Debug APK, two clean builds with JDK 21: `505c892d20a9ecf05898b762826652f17de2e48b632fd0c1ba63f55affcea9f4` both times, 7,840,222 bytes. A clean build with Gradle on JDK 17: `e00db9d2a3ffe97f477c4fddd7970c3f2824b1beffb329ec3cb543cd68964f2c`.
+- Test APK: `fa7b7765…`, unchanged; the instrumented test sources did not change.
+
+Commands:
+```bash
+./gradlew :app:testDebugUnitTest --tests 'com.zfkirke0109.threatscanner.data.*'
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 JAVA_HOME_21_X64=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --rerun-tasks
+./gradlew :app:assembleDebug --rerun-tasks && sha256sum app/build/outputs/apk/debug/app-debug.apk
+```
+
+**Decisions**
+- Generation 1 comes from the canonical list and `provenance.json`, through the importer that will import feed generations, not from the v1 SQLite file. The canonical digest is checked over the bytes read. The bundled seed's generation digest is the SHA-256 of `provenance.json`.
+- Every row carries its generation. The active generation is the high-water mark: an import must name a higher generation, or the same generation with the same digest (a no-op).
+- The publisher applies withdrawals. The client refuses a generation that contradicts its own withdrawal and keeps the records for explanations; issue 11 annotates earlier findings.
+- Pins are counted in memory per store, so the app keeps one store per process (`ThreatScannerApp`). Collection runs after activation and at open, so a retired generation can stay until the next import or start.
+- The free-space check uses `File.usableSpace`, which ignores cache the system could clear, so it may defer an import that `StorageManager.allocateBytes` could make room for. Issue 06 reserves download space and should move both checks to `StorageManager`.
+- Reports still name one source. A generation with several sources is unavailable to scans until the evidence policy (issue 10) defines combined reports. The feed has only `echap` until then.
+- Schema v2 implements part of the source relation (ID, revision, upstream date, count), plus generation and activation, artifact evidence and withdrawals. Issue 06 adds the catalog's per-source fields before a release ships v2. Package identity, review rules and scan evidence come with issues 09–11 as later migrations.
+
+**Blockers**
+- The 05.4 acceptance names `DocumentScanTest`. It compiles at 0726aaf but has not run; it needs the device or emulator, blocked as in checkpoint 3. `StoreLookupTest` runs the same fixtures through the engine path on the JVM.
+- The other blockers are unchanged from checkpoint 3.
