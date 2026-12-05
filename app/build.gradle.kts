@@ -28,6 +28,7 @@ android {
 
 dependencies {
     implementation(project(":engine"))
+    implementation(project(":update"))
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.10.0")
@@ -42,4 +43,14 @@ dependencies {
 // Robolectric runs the JVM tests on the Android 17 platform jar, which is Java 21 bytecode (class file version 65).
 // The build keeps its own JDK; only the test JVM needs 21.
 val testLauncher = extensions.getByType<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
-tasks.withType<Test>().configureEach { javaLauncher.set(testLauncher) }
+
+// The update tests run the host build of native/tuf-bridge, made by :update, against the signed feed fixtures.
+val tufBridge = rootProject.layout.projectDirectory.file("native/tuf-bridge/target/release/" + System.mapLibraryName("tuf_bridge"))
+val feedFixtures = rootProject.layout.projectDirectory.dir("publisher/release/feed-fixtures")
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(testLauncher)
+    dependsOn(":update:cargoBuildHost")
+    inputs.file(tufBridge)
+    inputs.dir(feedFixtures)
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dtuf.bridge.library=" + tufBridge.asFile.absolutePath) })
+}

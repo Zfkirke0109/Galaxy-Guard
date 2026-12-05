@@ -41,10 +41,36 @@ enum class RejectReason {
 
     /** catalog.json is not a catalog this reader can parse. */
     INVALID_CATALOG,
+
+    /** The repository's signed metadata or a target did not verify. */
+    VERIFICATION_FAILED,
+
+    /** The repository's signed metadata has expired: it stopped being re-signed, or it is being replayed. */
+    METADATA_EXPIRED,
+
+    /** The catalog names a target the signed metadata does not list. */
+    NOT_LISTED,
+
+    /** The generation is larger than this reader downloads. */
+    TOO_LARGE,
 }
 
 /** Conditions that may clear: the same content can be retried later. */
-enum class DeferReason { LOW_SPACE, READ_FAILED }
+enum class DeferReason {
+    LOW_SPACE, READ_FAILED,
+
+    /** The repository could not be reached or did not answer in time. */
+    TRANSPORT,
+
+    /** The device clock reads earlier than a time already verified; it may be corrected. */
+    CLOCK,
+
+    /** The repository published a new generation during the update. */
+    REPOSITORY_CHANGED,
+
+    /** The update client failed internally. */
+    UNAVAILABLE,
+}
 
 sealed interface ImportResult {
     data class Activated(val generation: Long) : ImportResult
@@ -79,7 +105,25 @@ class GenerationImporter(
         return result
     }
 
-    private fun importIn(db: SQLiteDatabase, snapshot: GenerationSnapshot): ImportResult {
+    /** The first problem with [snapshot]'s metadata alone, or null. Nothing is read or written. */
+    fun validate(snapshot: GenerationSnapshot): RejectReason? = check(snapshot)
+
+    /**
+     * What [import] would answer before reading any record, or null when it would read them: invalid metadata,
+     * the active generation itself, an older or conflicting one, or too little space. A caller can then skip
+     * downloading records that would not be used.
+     */
+    fun precheck(snapshot: GenerationSnapshot): ImportResult? {
+        check(snapshot)?.let { return ImportResult.Rejected(it) }
+        // A transaction that changes nothing, so the answer is consistent with any import running alongside.
+        return store.write { db -> admit(db, snapshot) }
+    }
+
+    private fun importIn(db: SQLiteDatabase, snapshot: GenerationSnapshot): ImportResult =
+        admit(db, snapshot) ?: insert(db, snapshot)
+
+    /** The answer from the active generation and free space alone, or null when the records should be read. */
+    private fun admit(db: SQLiteDatabase, snapshot: GenerationSnapshot): ImportResult? {
         val generation = snapshot.generation
         db.rawQuery(ACTIVE_SQL, null).use { active ->
             if (active.moveToFirst()) {
@@ -92,8 +136,11 @@ class GenerationImporter(
             }
         }
         val needed = RESERVE_BYTES + snapshot.sources.sumOf { it.source.count.toLong() } * BYTES_PER_RECORD
-        if (usableSpace() < needed) return ImportResult.Deferred(DeferReason.LOW_SPACE)
+        return if (usableSpace() < needed) ImportResult.Deferred(DeferReason.LOW_SPACE) else null
+    }
 
+    private fun insert(db: SQLiteDatabase, snapshot: GenerationSnapshot): ImportResult {
+        val generation = snapshot.generation
         db.execSQL(
             "INSERT INTO generation(id, digest, data_schema, min_reader, data_as_of) VALUES (?, ?, ?, ?, ?)",
             arrayOf<Any>(generation, snapshot.digest, snapshot.schema, snapshot.minReader, snapshot.dataAsOf),
