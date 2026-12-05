@@ -8,18 +8,20 @@
 - Done since checkpoint 3: issue 05, the production evidence store, on the host: 4093c19 and 0726aaf. See checkpoint 4.
 - Done since checkpoint 4: issue 06, the signed feed round trip, on the host: a622b04, 6a3fb7d, 0d66c4e, 3324aab and 9539368. See checkpoint 5.
 - Done since checkpoint 5: issue 07, daily checks and manual refresh, on the host: e1aded0. See checkpoint 6. The security and compliance self-assessment that was asked for is in `docs/Security_and_Compliance.md`. It is not a certification; its open items are listed there and under Blockers.
-- Next step: issue 08, installed apps within declared scope (`docs/Execution_Plan.md`). Start with failing tests: `SplitInventoryTest` (a harmless split-only fixture gives a split-specific result) and a package that changes mid-scan (one retry, then "changed"). Then `InstalledArtifactSource` (the current user's visible packages, base and `splitSourceDirs`, version code and `lastUpdateTime` before and after), the scope summary, and the merged-manifest allowlist for an optional `inventory` flavor with `QUERY_ALL_PACKAGES`. `MergedManifestPermissionsTest` is the base channel's allowlist to extend. No coverage may be claimed for apps that are invisible or unreadable.
+- Done since checkpoint 6: issue 08, installed apps within declared scope, on the host: e399e86, c39840d, 52530d7 and 8051a3d. See checkpoint 7. The app now builds two channels: `base`, the default, and `inventory`, which adds `QUERY_ALL_PACKAGES`. Their APKs have new paths (below).
+- Next step: issue 09, trustworthy APK identity (`docs/Execution_Plan.md`). Start with the failing `SignerIdentityTest`: generated harmless APKs signed with disposable keys (good, corrupted, unsigned, rotated with a v3 lineage, two signers, a mismatched split) must each get the reference decision. Then 09.1 the engine's `SignerSet` encoding (`ats-signerset-v1`: sorted, unique SHA-256 of DER certificates), 09.2 standalone APK verification with Google `apksig` for platforms 28–37, and 09.3 installed apps through `SigningInfo`, keeping the current set, rotation history and multiple signers apart. A name, an old certificate or a shared signer alone must never confirm an identity.
 - Waiting on a device: the fixture test, `DocumentScanTest` and `TufBridgeOnDeviceTest` (issues 01, 02 and 06), and the status section (issue 07). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 6:
   1. Uninstall any debug build made from 4093c19 to 6a3fb7d first, or clear its data: schema v2 changed in place in 0d66c4e, and those builds' databases do not match it.
-  2. `adb install -r app/build/outputs/apk/debug/app-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+  2. `adb install -r app/build/outputs/apk/base/debug/app-base-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/base/debug/app-base-debug-androidTest.apk`. For the inventory channel, use the `inventory` APKs at the same places; installing one channel replaces the other, because they share an application ID.
   3. `adb shell am instrument -w com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner`.
   4. Push `fixtures/self-test.txt` and `fixtures/ordinary.txt` to `/sdcard/Download/`, open the app, pick each file and compare the report with `python3 tools/scan.py <file>`.
   5. Under "Indicator data and updates", the default build shows generation 1 with its data date and says that it does not update. It shows no "Update now" button. A configured build needs a repository that the phone reaches over HTTPS with a certificate it trusts; none exists yet.
+  6. Under "Installed apps", tap "Check installed apps" in each channel. The notice must appear first, and "Not now" must read nothing. After "Allow and check", the base channel's scope line counts only the apps Android shows it; the inventory channel's covers every app of the user. `ChannelScopeTest` in each channel's test APK checks the permission behind that line.
 
 | Component | Status |
 |---|---|
 | Source, licensed seed, host tools and tests | Included. Host verification passes (see the checkpoint log). |
-| Android APK build | The debug APK builds and lint passes (issue 01). It packages the update bridge for arm64-v8a and x86_64 (issue 06). The signed release is issue 14. |
+| Android APK build | The debug APKs of both channels build and lint passes (issues 01 and 08). They package the update bridge for arm64-v8a and x86_64 (issue 06). The signed release is issue 14. |
 | Stock-device validation | Not started on the physical S26. The API 37 emulator test is in progress (issue 01). The physical device is blocked; see Blockers. |
 | Single-file scan contract | Engine, state machine, app wiring and `tools/scan.py` parity are done. The instrumented tests compile but have not run on a device (issue 02). |
 | Reproducible intelligence candidates | Done (issue 04): source registry, poll record, diff, gates and withdrawals. A live replay matched the seed byte for byte. |
@@ -27,7 +29,8 @@
 | Evidence store | Done on the host (issue 05): schema v2 with generations, atomic activation, withdrawals and reader pins, tested on Android's SQLite classes under Robolectric. The app looks digests up in it. |
 | Signed feed and client updater | Done on the host (issue 06): the publisher builds and signs generations, and the app's client verifies them over HTTPS and activates them. The nine-step fixture feed passes end to end on the JVM. |
 | Daily checks and status | Done on the host (issue 07). A configured build checks once a day and on "Update now" through one coordinator, and its status section shows the data date, the last verified check, the last attempt and the next check, with a warning after 72 hours. The default build has no repository, so installs hold only the bundled seed and say that they do not update. Not run on a device. |
-| Security and compliance | Self-assessed against OWASP MASVS, plus a permission and exported-component audit, data flows, licenses and an OSV advisory check (`docs/Security_and_Compliance.md`). This is not a certification: an App Defense Alliance MASA assessment needs an authorized lab and the maintainer's decision. Open items include third-party notices in the APK (issue 14), a privacy policy and the recents-screen decision. |
+| Installed apps | Done on the host (issue 08). "Check installed apps" checks each visible package's base and split APKs against one generation, reads a package that changed once more and then reports it as changed, and names the scope of every result. Before the first check, both channels show a notice and continue only on "Allow and check". The inventory channel adds `QUERY_ALL_PACKAGES`; publishing it on Google Play needs an approved declaration. Not run on a device. |
+| Security and compliance | Self-assessed against OWASP MASVS, plus a permission and exported-component audit for each channel, data flows, licenses and an OSV advisory check (`docs/Security_and_Compliance.md`). This is not a certification: an App Defense Alliance MASA assessment needs an authorized lab and the maintainer's decision. Open items include third-party notices in the APK (issue 14), a privacy policy, the recents-screen decision and the Play declaration for the inventory channel. |
 | Threat accuracy and public release | Pending independent evidence, issues 12–14. |
 
 ## Checkpoint log
@@ -359,3 +362,57 @@ Commands:
 - **Production update path.** The production update host and the TUF root keys are the maintainer's to choose. Until then no shipped build updates.
 - **Certification and disclosures.** Formal certification, the privacy policy and the Play Data safety answers are maintainer decisions (`docs/Security_and_Compliance.md`).
 - **CI.** The CI changes are still unobserved on GitHub Actions, because `api.github.com` is blocked here.
+
+### 2026-12-05 · Issue 08, checkpoint 7
+
+**Issue 08: installed apps within declared scope (done on the host; device runs blocked)**
+
+| Step | Failing test first | Result |
+|---|---|---|
+| 08.1 package scan (e399e86) | `PackageScanTest`: 11 of 11 failed, because the classes were missing. Afterwards, four planted bugs each failed it: no retry, no change check, "no known match" on partial coverage, and no cancellation check. | `PackageScan` hashes a package's base APK and every split whole, between two snapshots of its version code, last update time and APK paths. A package that changed is read once more, and a second change is reported with the new reason `CHANGED`. A package that is gone is `UNAVAILABLE`. `PackageReport` keeps one report per APK, so a finding names its split. An APK that was not read lowers the coverage to partial, keeps its own reason and never hides a finding. "No known match" needs every APK, all checked against one generation. |
+| 08.2 the check on the main screen (c39840d) | `SplitInventoryTest` (10), `InventoryControllerTest` (7), `InventoryScopeTest` (2), `InventoryTextTest` (5) and `MainActivityInventoryTest` (1) failed, because the classes were missing. Two planted bugs failed them: a lookup that pinned the store for each file, and keeping the package that was being read when the check stopped. | "Check installed apps" lists the current user's visible packages and checks each against the generation that was active at the start, through one pinned reader. Stopping, by the user or at the 10-minute limit, keeps what was checked and counts the apps not reached. The result names each finding's app, version, APK and source. It lists every app that was not fully read, with each missed APK and its reason, and it states its scope. Results stay in memory; saved state holds only whether a check was running. |
+| 08.3–08.4 channels (52530d7) | `test_only_the_inventory_channel_requests_broad_package_visibility` and `test_ci_checks_and_keeps_the_apk_of_each_channel` (2 of 2). Then `MergedManifestPermissionsTest` in the inventory channel, with `QUERY_ALL_PACKAGES` missing. Then the four debug-named tasks, which Gradle called ambiguous once the flavors existed. | A `channel` flavor dimension: `base`, the default, and `inventory`, which adds `QUERY_ALL_PACKAGES` in `app/src/inventory/AndroidManifest.xml`. `MergedManifestPermissionsTest` runs once per channel. `testDebugUnitTest`, `lintDebug`, `assembleDebugAndroidTest` and `connectedDebugAndroidTest` run both channels, so the documented commands, CI and the master prompt keep working. CI checks and keeps both APKs. `ChannelScopeTest`, a device test in each channel, compiles. |
+| 08.5 notice and consent (8051a3d) | `InventoryDisclosureTest` (6) and `InventoryConsentTest` (2) against a stub: 7 of 9 failed. Then `aQuickSecondTapOpensNoSecondNotice` failed until the guard was added. Seven planted bugs were each caught: consent never kept, "Allow" not recording it, "Not now" or leaving the notice counted as consent, the notice outliving its screen, any earlier notice counting, and the two texts swapped. | Before the first check, both channels show "Check installed apps?". The notice says what is read and how it is used, and that the app does not save, upload or share the list of apps or the results. Only "Allow and check" is consent. It is kept as the notice's version in app-private preferences, so a changed notice asks again. "Not now", back, a tap outside and closing the screen read nothing. |
+
+**Policy check.** Google Play Console Help, "Use of the broad package (App) visibility (QUERY_ALL_PACKAGES) permission", read on 2026-12-05:
+- "Permitted uses include device search, antivirus apps, file managers, and browsers." Use needs the Permissions Declaration Form and a justification for why a less broad way to see apps will not do.
+- "Play regards the inventory of installed apps queried from a user's device as personal and sensitive information." Apps that hold the permission "must comply with the User Data policies, including Prominent Disclosure and Consent Requirement".
+- The page lists no exception for processing on the device. Step 08.5 follows from it.
+
+**Release manifests.** `./gradlew :app:processBaseReleaseManifest :app:processInventoryReleaseManifest`:
+- The base channel requests `ACCESS_NETWORK_STATE`, `INTERNET`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK` and androidx.core's signature permission. The inventory channel requests the same plus `QUERY_ALL_PACKAGES`.
+- Neither has a `<queries>` element. Both export the launcher activity and the same three components that need system-only permissions. Neither has the fixture provider, is debuggable or allows backup.
+
+Gate at 8051a3d, from scratch (`--rerun-tasks`) with JDK 21:
+- `python3 tools/verify.py`: 74 Python tests (10 skipped without python-tuf), and 179 Java engine checks in 20 tests. Checkpoint 6 had 69 checks in 9 tests; `PackageScanTest` adds 11 tests.
+- `./gradlew --rerun-tasks :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient` passed:
+  - The app ran 128 JVM tests in each channel, and `:update` ran 13, with no failures. Checkpoint 6's 94 app tests gain 34: `SplitInventoryTest` 10, `InventoryControllerTest` 7, `InventoryDisclosureTest` 7, `InventoryTextTest` 5, `InventoryScopeTest` 2, `InventoryConsentTest` 2 and `MainActivityInventoryTest` 1.
+  - Lint: 0 errors and 7 warnings in each channel, the same as checkpoint 6. A new `UseKtx` warning in `InventoryConsent` was fixed.
+- `zipalign -c -P 16 4` accepted both channels' APKs.
+
+Artifacts at 8051a3d (two clean builds, JDK 21, identical):
+- Base debug APK `app/build/outputs/apk/base/debug/app-base-debug.apk`: SHA-256 `815bc2eb69af34366b569f9d0ee84eea6d0eb97b5c70a4d07a87b41321244b34`, 15,529,315 bytes. That is 87,399 bytes more than checkpoint 6's single APK.
+- Inventory debug APK `app/build/outputs/apk/inventory/debug/app-inventory-debug.apk`: SHA-256 `626be50c67d624193e5e817e493b53e64834e7057a0081dc546b03e0fec06453`, 15,529,355 bytes.
+- Test APKs: base `9b07e1c35cd1c313785cd4125d1ad5a0dc967439f37eb8458e1359f8bf236899` (939,964 bytes), inventory `a7042e565ac73b16c7b79021b6088975326c8b0faaaff9eecccdf826fecdcb98` (939,868 bytes).
+
+Commands:
+```bash
+./gradlew :app:testBaseDebugUnitTest --tests '*MergedManifestPermissionsTest' --tests '*InventoryScopeTest' :app:testInventoryDebugUnitTest --tests '*MergedManifestPermissionsTest' --tests '*InventoryScopeTest'
+./gradlew :app:testBaseDebugUnitTest --tests '*InventoryDisclosureTest' --tests '*InventoryConsentTest' --tests '*MainActivityInventoryTest'
+./gradlew :app:processBaseReleaseManifest :app:processInventoryReleaseManifest
+./gradlew --rerun-tasks :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
+```
+
+**Decisions**
+- **Channels.** The channels are product flavors with one application ID, and `base` is the default. Each channel gets its own merged manifest and its own test run, and either can become the published app. On one phone, installing one channel replaces the other.
+- **Debug-named tasks.** Four aggregate tasks keep `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebugAndroidTest` and `:app:connectedDebugAndroidTest` meaning "every channel". Without them, the commands in the docs, in CI and in `prompts/Claude_Master_Prompt.md` would fail as ambiguous.
+- **The whole suite in both channels.** It costs about 25 seconds per channel, and it catches behavior that depends on the merged manifest.
+- **The notice in both channels.** The base channel also reads a list of installed apps, and one flow is simpler to test and to explain.
+- **Consent per notice, not per check.** A notice at every check would teach users to tap through it. Consent is not backed up or transferred. There is no in-app way to withdraw it, but it only lets the user start checks: nothing is read until they tap "Check installed apps".
+- **Scope on a device.** Robolectric grants no permission, so the JVM tests cover both scope texts by granting it themselves. `ChannelScopeTest` checks each channel's actual grant on a device: the inventory channel holds `QUERY_ALL_PACKAGES` from installation, because its protection level is normal.
+- **No `<queries>` in the base channel.** It keeps the visibility Android grants by default, and its results say so.
+
+**Blockers**
+- **Device runs.** The issue 08 checks on a phone join the list from checkpoint 6: the notice, both channels' scope lines and `ChannelScopeTest`. No device or emulator with KVM is available here.
+- **Play declaration.** Publishing the inventory channel on Google Play needs the maintainer's Permissions Declaration Form (open item 7 in `docs/Security_and_Compliance.md`).
+- **CI.** Still unobserved on GitHub Actions, because `api.github.com` is blocked here. The workflow now checks and keeps both channels' APKs.
