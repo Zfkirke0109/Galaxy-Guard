@@ -4,7 +4,7 @@
 
 The bundled SQLite database and sorted hash list derive from **3,228 unique SHA-256 values** in Échap's `samples.csv` at commit `426156175adc84af7fbdd41486c046f9ecb40436`. The upstream commit time was **2026-10-20 19:19:33 UTC**. The project retrieved and checked this revision on **2026-12-04**. The extractor uses only the whole-file SHA-256 column. The upstream certificate column may use other digest lengths and is discarded. The older source commit remains visible after a successful daily poll. Attribution, transformations, input checksum, logical checksum, SQLite checksum and counts are in `seed/provenance.json` and `NOTICE`. [Upstream README and license](https://github.com/AssoEchap/stalkerware-indicators#license) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-`.github/workflows/daily-candidate.yml` schedules one read-only GitHub Actions job for 04:23 UTC and supports a manual run. Once enabled in a repository, the job fetches the upstream revision and its specific CSV, validates the schema and budgets, builds a sorted canonical hash set, compares it to the **bundled** seed and retains a review artifact for 14 days. GitHub's schedule follows its default-branch and workflow-availability rules. Runs can be delayed. The mobile starter reads its packaged database offline. Production publication and mobile refresh belong to issues 03–07. [GitHub scheduled workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+`.github/workflows/daily-candidate.yml` schedules one read-only GitHub Actions job for 04:23 UTC and supports a manual run. Once enabled in a repository, the job resolves the latest upstream commit. If that commit is already the promoted one, the job records an unchanged poll and builds nothing. Otherwise it fetches that commit's CSV within the source's budgets, validates the schema, builds a sorted canonical hash set, applies approved withdrawals and compares the result with the last **promoted** set, which is the bundled seed by default. It keeps `poll.json` and any candidate as a review artifact for 14 days. A failed poll exits with status 1, records the last good revision in `poll.json` and leaves no candidate. The review records are described under [Candidate review records](#candidate-review-records). GitHub's schedule follows its default-branch and workflow-availability rules. Runs can be delayed. The mobile starter reads its packaged database offline. Production publication and mobile refresh belong to issues 03–07. [GitHub scheduled workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 Run from the project root on a machine with internet access, choosing a new output directory:
 
@@ -21,6 +21,22 @@ python3 publisher/build_feed.py --csv /path/to/samples.csv --revision 426156175a
 
 The canonical target contains one 64-character lowercase hex digest per ASCII line, sorted, unique, terminated by LF. Its SHA-256 for the supplied snapshot is `3544e17a80e5a7b8e8432ddcd3f6eb5b2fa1830bd045fcf7f93e1cfbf14224c7`. The logical target and source revision define data identity. SQLite file bytes may vary by SQLite build. The SQLite file is a trusted APK asset or local diagnostic artifact. Production transport uses verified data records imported into an app-created schema.
 
+### Candidate review records
+
+Every run reads three maintainer files before any network access, and stops with a usage error if one is malformed. It writes two records for reviewers.
+
+| File | Written by | Contents |
+|---|---|---|
+| `publisher/sources.json` | maintainer | The source registry. Each entry records the terms URL, the review date and its basis, scope, authentication, redistribution, attribution, budgets, parser version, independence group, revocation channel and an enabled flag. Budgets are positive and at most 16 MiB, 200,000 rows and 60 seconds. Only `echap` is enabled. Its terms review still awaits maintainer confirmation. MalwareBazaar is listed but disabled, with its terms unreviewed. Fetch endpoints are fixed in the publisher's code, so editing the registry cannot redirect a download. An enabled source needs a parser the publisher implements. |
+| `publisher/withdrawals.json` | reviewers | Withdrawals, each `{source, sha256, reason, reviewer, time}`. A withdrawal removes one digest from one source only and needs a reason and a reviewer. Each applied withdrawal is copied into the candidate's `provenance.json`. |
+| `--promoted DIR` (default `seed/`) | last promotion | The baseline for the diff. The publisher checks its canonical list against the digest in its provenance before using it. |
+| `poll.json` | publisher | `state` is `changed`, `unchanged` or `failed`. It also records `source_revision`, `source_commit_utc`, `checked_at_utc`, the candidate path and the gate results. An unchanged poll keeps the promoted revision and its original commit time. A failed poll records the error, keeps the last good revision and leaves no candidate. |
+| `diff.json` (in the candidate) | publisher | Baseline and candidate identities, and digests added and removed against the promoted set. Digests removed by an approved withdrawal are also listed under `withdrawn` and don't count toward the removal gate. `review_required` is true for any of `removals_over_5_percent`, `count_change_over_25_percent` (measured after withdrawals) or `new_source` (no promoted baseline). |
+
+Empty input, a changed CSV header, a malformed row or an invalid digest stops the run before a candidate exists. These cases never reach a gate or signing. Every candidate is staged in a temporary directory and renamed into place only when complete.
+
+The replay check runs the same command twice, each with a new output directory, and expects identical bytes. Its 2026-12-05 result is in `docs/Verification.md`.
+
 ## Source selection and licensing
 
 | Source | Intended use | Admission to the mobile database |
@@ -32,7 +48,7 @@ The canonical target contains one 64-character lowercase hex digest per ASCII li
 | F-Droid release metadata | Known-origin control candidates and release provenance for benign evaluation. | Track signed index and artifact version. Confirm labeling independently. No global package or certificate allowlist. [F-Droid APIs](https://f-droid.org/docs/All_our_APIs/) |
 | VirusTotal public API | Excluded from the default architecture. | A separate agreement would need to cover the proposed product and redistribution. Files, app lists and hashes stay local by default. [API terms](https://docs.virustotal.com/reference/public-vs-premium-api) |
 
-Keep a registry of per-source terms URL, review date, scope, authentication, redistribution evidence, attribution template, budgets, parse version, last good revision and revocation channel. Upstream availability alone does not grant redistribution. The app's Apache license covers original code and documentation.
+`publisher/sources.json` is the registry of per-source terms URL, review date, scope, authentication, redistribution evidence, attribution template, budgets, parse version and revocation channel. The last good revision is the promoted set's provenance. Upstream availability alone does not grant redistribution. The app's Apache license covers original code and documentation.
 
 ## Production protocol for issues 03–07
 

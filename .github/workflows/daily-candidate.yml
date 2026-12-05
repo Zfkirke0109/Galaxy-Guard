@@ -18,12 +18,12 @@ jobs:
           persist-credentials: false
       - name: Validate seed and host tools
         run: python3 tools/verify.py
-      - name: Build metadata-only candidate and record poll
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 publisher/build_feed.py --latest --out candidate | tee poll.json
-      - name: Retain candidate for review
+      # Exit 1 marks a failed poll; poll.json still records it and the last good revision.
+      - name: Poll the source and build any candidate
+        run: python3 publisher/build_feed.py --latest --out candidate --poll poll.json
+      # A failed or unchanged poll has no candidate/, so the record is kept on its own.
+      - name: Retain the poll record and any candidate for review
+        if: ${{ !cancelled() && hashFiles('poll.json') != '' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: indicator-candidate

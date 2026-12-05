@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "sources": [
+    {
+      "id": "echap",
+      "enabled": true,
+      "name": "Échap stalkerware indicators (samples.csv)",
+      "license": "CC-BY-4.0",
+      "terms_url": "https://github.com/AssoEchap/stalkerware-indicators",
+      "terms_review": {
+        "date": "2026-12-04",
+        "basis": "Recorded from the handoff source table in docs/Daily_Updates.md; maintainer confirmation pending."
+      },
+      "scope": "Exact whole-file SHA-256 values of Android surveillance (stalkerware) apps",
+      "auth": "none",
+      "redistribution": "CC BY 4.0: redistribution and adaptation with author credit, license notice, source revision and change notice",
+      "attribution": "Julien Voisin and Tek for Échap, and repository contributors",
+      "budgets": {"bytes": 16777216, "rows": 200000, "seconds": 25},
+      "parser": "echap-samples-csv-v1",
+      "independence_group": "echap",
+      "revocation_channel": "https://github.com/AssoEchap/stalkerware-indicators/issues"
+    },
+    {
+      "id": "malwarebazaar",
+      "enabled": false,
+      "name": "MalwareBazaar Android hash metadata",
+      "license": "unreviewed",
+      "terms_url": "https://bazaar.abuse.ch/",
+      "terms_review": {
+        "date": "2026-12-04",
+        "basis": "Not approved. Provider terms, rate limits, redistribution and field entitlement need maintainer review (docs/Daily_Updates.md)."
+      },
+      "scope": "Android-specific hash metadata for broader malware categories, server side only",
+      "auth": "unreviewed",
+      "redistribution": "unreviewed",
+      "attribution": "abuse.ch MalwareBazaar",
+      "budgets": {"bytes": 16777216, "rows": 200000, "seconds": 25},
+      "parser": null,
+      "independence_group": "abuse.ch",
+      "revocation_channel": "unreviewed"
+    }
+  ]
+}

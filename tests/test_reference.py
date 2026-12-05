@@ -219,6 +219,33 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_feed.normalize(b"a" * (build_feed.MAX_BYTES + 1))
 
+    def test_download_enforces_byte_and_time_budgets(self):
+        # The seconds budget bounds the whole transfer, not only each socket read.
+        class Reply(io.BytesIO):
+            reads = 0
+
+            def read(self, size=-1):
+                Reply.reads += 1
+                return super().read(min(size, 4))
+
+        class Opener:
+            def __init__(self, body):
+                self.body = body
+
+            def open(self, request, timeout):
+                self.timeout = timeout
+                return Reply(self.body)
+
+        clock = iter(range(0, 1000, 10))
+        with patch.object(build_feed, "build_opener", lambda *handlers: Opener(b"x" * 64)), \
+                patch.object(build_feed.time, "monotonic", lambda: next(clock)):
+            with self.assertRaisesRegex(ValueError, "time budget"):
+                build_feed.download("https://example.invalid/", 1024, 25)
+        with patch.object(build_feed, "build_opener", lambda *handlers: Opener(b"x" * 64)):
+            self.assertEqual(build_feed.download("https://example.invalid/", 64, 25), b"x" * 64)
+            with self.assertRaisesRegex(ValueError, "input budget"):
+                build_feed.download("https://example.invalid/", 63, 25)
+
     def test_rebuild_and_atomic_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             a, b = Path(tmp) / "a", Path(tmp) / "b"
@@ -243,25 +270,184 @@ class PublisherTests(unittest.TestCase):
     def test_scheduled_entry_uses_a_pinned_csv(self):
         metadata = json.dumps([{"sha": REV, "commit": {"committer": {"date": DATE}}}]).encode()
         calls = []
-        def fake(url, cap):
+        def fake(url, cap, timeout):
             calls.append(url)
             return metadata if len(calls) == 1 else csv_bytes(A)
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "new"
             with patch.object(sys, "argv", ["builder", "--latest", "--out", str(dest)]), \
                     patch.object(build_feed, "download", side_effect=fake), redirect_stdout(io.StringIO()) as out:
-                build_feed.main()
+                self.assertEqual(build_feed.main(), 0)
             self.assertEqual(calls, [build_feed.API + "master", build_feed.RAW + "/" + REV + "/samples.csv"])
-            self.assertEqual(json.loads(out.getvalue())["state"], "review_candidate")
+            self.assertEqual(json.loads(out.getvalue())["state"], "changed")
             self.assertEqual(scan.look_up(A, dest)["outcome"], "SOURCE_LISTED")
 
     def test_upstream_failure_leaves_no_candidate(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "new"
             with patch.object(sys, "argv", ["builder", "--latest", "--out", str(dest)]), \
-                    patch.object(build_feed, "download", return_value=b"[]"), self.assertRaises(ValueError):
-                build_feed.main()
+                    patch.object(build_feed, "download", return_value=b"[]"), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(build_feed.main(), 1)
+            self.assertEqual(json.loads(out.getvalue())["state"], "failed")
             self.assertFalse(dest.exists())
+
+
+def metadata(revision, date):
+    return json.dumps([{"sha": revision, "commit": {"committer": {"date": date}}}]).encode()
+
+
+class SourceLedgerTests(unittest.TestCase):
+    """Issue 04: source registry, poll record, diff against the promoted set, gates and withdrawals."""
+    DIGESTS = [f"{i:064x}" for i in range(1, 41)]
+
+    def promote(self, tmp, digests, revision=REV, date=DATE):
+        path = Path(tmp) / "promoted"
+        build_feed.build(csv_bytes(*digests), revision, date, path)
+        return path
+
+    def poll(self, tmp, name, promoted, responses, withdrawals=None, extra=()):
+        """Runs one scheduled poll with a fake transport. Returns (exit code, poll record, URLs, candidate)."""
+        calls = []
+        def fake(url, cap, timeout):
+            calls.append(url)
+            reply = responses[len(calls) - 1]
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        out, record = Path(tmp) / name, Path(tmp) / (name + ".poll.json")
+        args = ["builder", "--latest", "--out", str(out), "--promoted", str(promoted), "--poll", str(record)]
+        if withdrawals is not None:
+            path = Path(tmp) / (name + ".withdrawals.json")
+            path.write_text(json.dumps({"schema": 1, "withdrawals": withdrawals}), encoding="utf-8")
+            args += ["--withdrawals", str(path)]
+        with patch.object(sys, "argv", args + list(extra)), patch.object(build_feed, "download", side_effect=fake), \
+                redirect_stdout(io.StringIO()) as printed:
+            code = build_feed.main()
+        poll = json.loads(record.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(printed.getvalue()), poll)
+        return code, poll, calls, out
+
+    def test_source_registry_rejects_unapproved_source(self):
+        registry = build_feed.load_sources()
+        self.assertEqual(sorted(k for k, v in registry.items() if v["enabled"]), ["echap"])
+        self.assertEqual(build_feed.require_source(registry, "echap")["parser"], "echap-samples-csv-v1")
+        for name in ("malwarebazaar", "unknown-source"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                build_feed.require_source(registry, name)
+        shipped = json.loads((ROOT / "publisher/sources.json").read_text(encoding="utf-8"))
+        cases = {
+            "unknown field": lambda e: e.update(extra=1),
+            "missing field": lambda e: e.pop("license"),
+            "budget over hard cap": lambda e: e["budgets"].update(bytes=build_feed.MAX_BYTES + 1),
+            "boolean budget": lambda e: e["budgets"].update(rows=True),
+            "unsupported parser": lambda e: e.update(parser="html-scraper"),
+            "bad review date": lambda e: e["terms_review"].update(date="soon"),
+            "duplicate id": None,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sources.json"
+            for label, change in cases.items():
+                data = json.loads(json.dumps(shipped))
+                if change is None:
+                    data["sources"].append(data["sources"][0])
+                else:
+                    change(data["sources"][0])
+                path.write_text(json.dumps(data), encoding="utf-8")
+                with self.subTest(label), self.assertRaises(ValueError):
+                    build_feed.load_sources(path)
+            # A disabled source is refused before any network access.
+            argv = ["builder", "--latest", "--source", "malwarebazaar", "--out", str(Path(tmp) / "c")]
+            with patch.object(sys, "argv", argv), patch.object(build_feed, "download") as net, \
+                    redirect_stdout(io.StringIO()), patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                build_feed.main()
+            net.assert_not_called()
+            self.assertFalse((Path(tmp) / "c").exists())
+
+    def test_unchanged_source_records_successful_poll(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            promoted = self.promote(tmp, [A, B])
+            code, poll, calls, out = self.poll(tmp, "same", promoted, [metadata(REV, DATE)])
+            self.assertEqual(code, 0)
+            self.assertEqual(calls, [build_feed.API + "master"])  # the CSV is not fetched again
+            self.assertEqual({k: poll[k] for k in ("schema", "source", "state", "source_revision",
+                                                    "source_commit_utc", "candidate", "gates")},
+                             {"schema": 1, "source": "echap", "state": "unchanged", "source_revision": REV,
+                              "source_commit_utc": DATE, "candidate": None, "gates": None})
+            datetime_checked = poll["checked_at_utc"]
+            self.assertRegex(datetime_checked, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+            self.assertFalse(out.exists())
+
+    def test_source_rollback_and_withdrawal(self):
+        rev2, rev3, rev4, rev5 = "b" * 40, "c" * 40, "d" * 40, "e" * 40
+        later = "2026-11-01T00:00:00Z"
+        new = "f" * 64
+        old = self.DIGESTS
+        with tempfile.TemporaryDirectory() as tmp:
+            promoted = self.promote(tmp, old)
+            # Changed revision: 2 of 40 removed (5 %) and 1 added stays within the gates.
+            code, poll, calls, out = self.poll(tmp, "changed", promoted,
+                                               [metadata(rev2, later), csv_bytes(*old[2:], new)])
+            self.assertEqual((code, poll["state"], poll["source_revision"], poll["source_commit_utc"]),
+                             (0, "changed", rev2, later))
+            self.assertEqual(poll["candidate"], str(out))
+            self.assertEqual(poll["gates"], {"review_required": False, "reasons": []})
+            diff = json.loads((out / "diff.json").read_text(encoding="utf-8"))
+            self.assertEqual((diff["added"], diff["removed"], diff["withdrawn"]), ([new], old[:2], []))
+            self.assertEqual((diff["baseline"]["count"], diff["candidate"]["count"]), (40, 39))
+            # Rollback upstream: 3 of 40 removed (7.5 %) needs review.
+            code, poll, _, out = self.poll(tmp, "rollback", promoted, [metadata(rev3, later), csv_bytes(*old[3:])])
+            self.assertEqual((code, poll["state"]), (0, "changed"))
+            self.assertEqual(poll["gates"], {"review_required": True, "reasons": ["removals_over_5_percent"]})
+            # Sharp growth: 40 -> 51 records (27.5 %) needs review.
+            grown = old + [f"{i:064x}" for i in range(100, 111)]
+            _, poll, _, _ = self.poll(tmp, "growth", promoted, [metadata(rev4, later), csv_bytes(*grown)])
+            self.assertEqual(poll["gates"]["reasons"], ["count_change_over_25_percent"])
+            # Unreachable source: a failed poll keeps the last good revision and leaves no candidate.
+            code, poll, _, out = self.poll(tmp, "offline", promoted, [OSError("network unreachable")])
+            self.assertEqual((code, poll["state"], poll["source_revision"], poll["source_commit_utc"]),
+                             (1, "failed", REV, DATE))
+            self.assertIsNone(poll["candidate"])
+            self.assertIn("network unreachable", poll["error"])
+            self.assertFalse(out.exists())
+            # Single-record withdrawal: only that source's record goes; another source's withdrawal does not apply.
+            withdrawals = [
+                {"source": "echap", "sha256": old[0], "reason": "benign collision confirmed", "reviewer": "qa",
+                 "time": "2026-11-02T00:00:00Z"},
+                {"source": "other-source", "sha256": old[1], "reason": "other source only", "reviewer": "qa",
+                 "time": "2026-11-02T00:00:00Z"},
+            ]
+            code, poll, _, out = self.poll(tmp, "withdrawn", promoted, [metadata(rev5, later), csv_bytes(*old)],
+                                           withdrawals)
+            self.assertEqual((code, poll["state"], poll["gates"]), (0, "changed",
+                                                                    {"review_required": False, "reasons": []}))
+            meta = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["unique_hashes"], 39)
+            self.assertEqual(meta["withdrawals"], [withdrawals[0]])
+            self.assertEqual(scan.look_up(old[0], out)["outcome"], "NO_KNOWN_MATCH")
+            self.assertEqual(scan.look_up(old[1], out)["outcome"], "SOURCE_LISTED")
+            diff = json.loads((out / "diff.json").read_text(encoding="utf-8"))
+            self.assertEqual((diff["removed"], diff["withdrawn"]), ([old[0]], [old[0]]))
+
+    def test_withdrawal_file_is_validated(self):
+        good = {"source": "echap", "sha256": A, "reason": "r", "reviewer": "qa", "time": DATE}
+        bad = [dict(good, sha256="x" * 64), dict(good, reason=" "), dict(good, time="yesterday"),
+               {k: v for k, v in good.items() if k != "reviewer"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.json"
+            for entries in [[entry] for entry in bad] + [[good, good]]:
+                path.write_text(json.dumps({"schema": 1, "withdrawals": entries}), encoding="utf-8")
+                with self.subTest(entries=entries), self.assertRaises(ValueError):
+                    build_feed.load_withdrawals(path)
+        self.assertEqual(build_feed.load_withdrawals(), [])
+
+    def test_replay_is_byte_identical(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = build_feed.build(csv_bytes(B, A), REV, DATE, Path(tmp) / "one")
+            second = build_feed.build(csv_bytes(B, A), REV, DATE, Path(tmp) / "two")
+            for name in build_feed.FILES:
+                self.assertEqual((Path(tmp) / "one" / name).read_bytes(), (Path(tmp) / "two" / name).read_bytes(),
+                                 name)
+            self.assertEqual(first, second)
 
 
 class AccuracyTests(unittest.TestCase):
@@ -330,6 +516,15 @@ class ProjectTests(unittest.TestCase):
         for doc in ("README.md", "docs/Android_and_Release.md"):
             text = (ROOT / doc).read_text(encoding="utf-8")
             self.assertNotIn(f'"platforms;android-{level}"', text, doc)
+
+    def test_daily_workflow_keeps_every_poll_record(self):
+        # The publisher writes poll.json itself, so a failed poll (exit 1) still leaves its record for review.
+        workflow = (ROOT / ".github/workflows/daily-candidate.yml").read_text(encoding="utf-8")
+        self.assertIn("--latest --out candidate --poll poll.json", workflow)
+        self.assertNotIn("| tee", workflow)
+        upload = workflow[workflow.index("actions/upload-artifact") - 200:]
+        self.assertIn("!cancelled()", upload.split("uses:")[0])
+        self.assertIn("permissions:\n  contents: read\n", workflow)
 
     def test_engine_suites_registered(self):
         # Gradle's JUnit task is disabled for :engine; every suite must run through EngineSelfTest.

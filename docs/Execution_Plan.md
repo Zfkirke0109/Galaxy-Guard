@@ -160,6 +160,7 @@ Each step is one commit on local branch `work/execution`. “Failing test” nam
 | 04.3 | `--promoted DIR` baseline (default `seed/`), `diff.json`, review gates | `test_source_rollback_and_withdrawal` (changed revision, stable revision, unreachable source, single-record withdrawal with expected counts) |
 | 04.4 | `withdrawals.json` applied before candidate output, recorded in provenance | same test |
 | 04.5 | Live replay of the pinned revision from `raw.githubusercontent.com`; raw and canonical digests must equal `seed/provenance.json` | `python3 publisher/build_feed.py --csv … --revision 4261561… --source-date 2026-10-20T19:19:33Z --out …` |
+| 04.6 | The daily workflow writes `poll.json` through `--poll` and keeps it when the poll fails; the `seconds` budget bounds the whole download | `test_daily_workflow_keeps_every_poll_record`, `test_download_enforces_byte_and_time_budgets` |
 
 **Acceptance.** Same source replayed twice gives identical canonical bytes; empty, malformed or sharply shrunken input cannot reach signing. **Exit.** Candidate artifacts reproducible from pinned inputs.
 
