@@ -6,22 +6,24 @@
 - Plan: `docs/Execution_Plan.md` (issues 01–14 in dependency order). Baseline: `docs/Implementation_Plan.md`.
 - Done since checkpoint 2: CI runs the app's JVM tests and builds the instrumented tests (ef64e30). Issue 03, the update trust root, is done on the host: 979a9de, 7e2209f, f0f71ce and 744cfb1, plus the decision record `docs/Update_Client_Decision.md`. See checkpoint 3.
 - Done since checkpoint 3: issue 05, the production evidence store, on the host: 4093c19 and 0726aaf. See checkpoint 4.
-- Next step: issue 06, a signed feed round trip on this host. Start with 06.1 and a failing test: `publisher/release/build_catalog.py` builds `catalog.json` and the record targets from a candidate and signs them with python-tuf, using ephemeral keys in a temporary directory. The catalog's per-source fields that schema v2 does not store yet (input digest, retrieval time, license, attribution, scope, independence group) go into `source_revision` before any release ships v2.
-- Waiting on a device: the fixture test and `DocumentScanTest` (issues 01 and 02). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 2:
-  1. `adb install -r app/build/outputs/apk/debug/app-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
-  2. `adb shell am instrument -w com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner`.
-  3. Push `fixtures/self-test.txt` and `fixtures/ordinary.txt` to `/sdcard/Download/`, open the app, pick each file and compare the report with `python3 tools/scan.py <file>`.
+- Done since checkpoint 4: issue 06, the signed feed round trip, on the host: a622b04, 6a3fb7d, 0d66c4e, 3324aab and 9539368. See checkpoint 5.
+- Next step: issue 07, daily checks and manual refresh (`docs/Execution_Plan.md`). Start with a failing `UpdateWorkerConcurrencyTest` (work-testing): a periodic run and "Update now", started together, go through one coordinator and activate at most once. Then `UpdateScheduler` (unique 24 h periodic work, a network constraint, an optional unmetered preference, capped exponential backoff), `UpdateWorker`, and the status screen. The screen shows the last attempt, the last verified check, the active generation, its data date and the next eligible window, warns after 72 h without verification, and explains `Deferred(CLOCK)`. The app has no production root or repository URL, so tests run the worker against the fixture feed, and shipped builds schedule nothing until the maintainer provides them.
+- Waiting on a device: the fixture test, `DocumentScanTest` and `TufBridgeOnDeviceTest` (issues 01, 02 and 06). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 5:
+  1. Uninstall any debug build made from 4093c19 to 6a3fb7d first, or clear its data: schema v2 changed in place in 0d66c4e, and those builds' databases do not match it.
+  2. `adb install -r app/build/outputs/apk/debug/app-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+  3. `adb shell am instrument -w com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner`.
+  4. Push `fixtures/self-test.txt` and `fixtures/ordinary.txt` to `/sdcard/Download/`, open the app, pick each file and compare the report with `python3 tools/scan.py <file>`.
 
 | Component | Status |
 |---|---|
 | Source, licensed seed, host tools and tests | Included. Host verification passes (see the checkpoint log). |
-| Android APK build | The debug APK builds and lint passes (issue 01). The signed release is issue 14. |
+| Android APK build | The debug APK builds and lint passes (issue 01). It packages the update bridge for arm64-v8a and x86_64 (issue 06). The signed release is issue 14. |
 | Stock-device validation | Not started on the physical S26. The API 37 emulator test is in progress (issue 01). The physical device is blocked; see Blockers. |
 | Single-file scan contract | Engine, state machine, app wiring and `tools/scan.py` parity are done. The instrumented tests compile but have not run on a device (issue 02). |
 | Reproducible intelligence candidates | Done (issue 04): source registry, poll record, diff, gates and withdrawals. A live replay matched the seed byte for byte. |
-| Update trust | tough 0.24.0 behind `native/tuf-bridge` is selected (issue 03, `docs/Update_Client_Decision.md`). It matches python-tuf on all 16 reference steps, and the upstream conformance suite passes 90 of 119 tests; each of the 29 expected failures has a recorded cause. It is not packaged in the APK, and online activation stays off. |
+| Update trust | tough 0.24.0 behind `native/tuf-bridge` is selected (issue 03, `docs/Update_Client_Decision.md`). It matches python-tuf on all 16 reference steps, and the upstream conformance suite passes 90 of 119 tests; each of the 29 expected failures has a recorded cause. Packaged in the APK for arm64-v8a and x86_64 (issue 06), but it has not run on a device. Online activation stays off: there is no production root or repository URL. |
 | Evidence store | Done on the host (issue 05): schema v2 with generations, atomic activation, withdrawals and reader pins, tested on Android's SQLite classes under Robolectric. The app looks digests up in it. |
-| Signed feed and client updater | Pending issues 06–07. Until then the store holds only the bundled seed. |
+| Signed feed and client updater | Done on the host (issue 06): the publisher builds and signs generations, and the app's client verifies them over HTTPS and activates them. The nine-step fixture feed passes end to end on the JVM. Nothing in the app starts an update yet (issue 07), so installs still hold only the bundled seed. |
 | Threat accuracy and public release | Pending independent evidence, issues 12–14. |
 
 ## Checkpoint log
@@ -211,4 +213,72 @@ JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 JAVA_HOME_21_X64=/usr/lib/jvm/java-
 
 **Blockers**
 - The 05.4 acceptance names `DocumentScanTest`. It compiles at 0726aaf but has not run; it needs the device or emulator, blocked as in checkpoint 3. `StoreLookupTest` runs the same fixtures through the engine path on the JVM.
+- The other blockers are unchanged from checkpoint 3.
+
+### 2026-12-05 · Issue 06, checkpoint 5
+
+**Issue 06: signed feed round trip (done on the host; device runs blocked)**
+
+| Step | Commit | Failing test first | Result |
+|---|---|---|---|
+| 06.1 catalog and signing | a622b04 | `tests/test_build_catalog.py` and `tests/test_sign_feed.py` failed on the missing modules. With the signer written, the fixture test still failed (1 of 9) until the fixtures were generated | `publisher/release/build_catalog.py` (standard library) writes `catalog.json` and the record targets it names. `seed/catalog.json` is generation 1 and rebuilds byte for byte. `publisher/release/sign_feed.py` signs a consistent-snapshot repository with one targets role, a sha256 for every target and no delegations, and refuses an older generation or a changed equal one. Keys come through securesystemslib signer URIs; `keys` writes ephemeral keys into a new 0700 directory. `fixtures` writes the nine-step feed below with seeded test keys, and python-tuf reaches every planned outcome. |
+| 06.2 failure kinds | 6a3fb7d | `TufBridgeVectorTest`: 3 of 10 failed. `trustedExpiry` was missing, and both `timestamp_expired` and a backward clock came back as `rejected` | Expired trusted metadata is `expired`, and a clock behind the datastore's last known time is `clock`. A failed fetcher still decides first. `trustedExpiry` and `trustedUntil` read what tough persisted after verification; the app shows this as "verified until". tuf-conformance afterwards: 90 passed, 29 expected failures, as before. |
+| 06.3 catalog model | 0d66c4e | 5 of 30 app tests failed: `CatalogTest` 3, `GenerationImporterTest.metadataIsCheckedBeforeAnyRecordIsRead`, and `SourceWithdrawalTest.withdrawalMetadataIsChecked` (a blank reviewer activated) | The importer takes a generation as `catalog.json` describes it. The store keeps each source's input digest, license, attribution, upstream link, transformation notice, scope and independence group, and the generation's data date. `Catalog.parse` takes only values of the expected type, refuses a newer schema or reader as unsupported, and requires flat, distinct target names. Generation 1 is imported from `seed/catalog.json`, so its digest is that file's SHA-256, `77b05988d4a5b7e360a5be667c6083c391698fba900b1fa130ca2deea32dffad`. The APK's assets are now `catalog.json` and `echap.sha256`. |
+| 06.3 client | 3324aab | The new tests did not compile against the earlier API (`Refused`, `VERIFICATION_FAILED`). Once they passed, three planted bugs each failed the tests aimed at them, 4 of 22: expired metadata deferred instead of rejected, no catalog comparison between the two refreshes, and redirects followed | `UpdateRepository`, `TufTrustedRepository` and `HttpsFetcher`; see the decision record's [client section](Update_Client_Decision.md#the-apps-client-issue-06). `HttpsFetcherTest` 9, `UpdateRepositoryTest` 10 and `SignedUpdateRoundTripTest` 3, over local HTTPS with a throwaway certificate. `tests/test_fixture_isolation.py` fails if a fixture key ID, public key or the fixture host appears in `app/src/main`, the debug or release source sets, or the seed. A one-off search of the unpacked debug and test APKs at 9539368 found none either. |
+| 06.4 packaging | 9539368 | `test_reader_one_limits` failed on the missing generation limit. Before the path remap, the two libraries embedded 174 absolute paths from this machine | `:app:tufBridgeAndroid` cross-builds both ABIs, checks 16 KiB alignment and packages them uncompressed. `-PtufBridge=off` leaves them out. CI installs the NDK and the Rust targets and runs `zipalign -c -P 16`. `TufBridgeOnDeviceTest` is built but has not run. `build_catalog.py` refuses a generation over 32 MiB of record files. |
+
+`SignedUpdateRoundTripTest` keeps one TUF datastore and one evidence store across the nine fixture steps, as a phone would across days:
+
+| Step | Served | Result |
+|---|---|---|
+| 1 | generation 2 | `Activated(2)`, data as of 2026-12-01, verified until 2099-12-31 |
+| 2 | generation 3 with an altered record file | `Rejected(VERIFICATION_FAILED)`. A reader pinned during the attempt kept answering from generation 2 |
+| 3 | the same state, intact | `Activated(3)` |
+| 4 | generation 3 under newer metadata | `AlreadyCurrent(3)` |
+| 5 | generation 4, withdrawing the test indicator | `Activated(4)`. The digest no longer matches, and the withdrawal with its reason and reviewer is kept |
+| 6 | generation 3 again | `Rejected(STALE)` |
+| 7 | a different generation 4 | `Rejected(CONFLICT)` |
+| 8 | generation 5 under an expired timestamp | `Rejected(METADATA_EXPIRED)`; generation 4 stays active with its data date |
+| 9 | generation 5 under valid metadata | `Activated(5)` |
+
+The same class also checks two more cases. A connection reset on a record file gives `Deferred(TRANSPORT)` and leaves generation 1 active, and the next attempt activates generation 2. A datastore whose last known time is in 2999 gives `Deferred(CLOCK)`.
+
+Gate at 9539368, from scratch (`--rerun-tasks`) with JDK 21:
+- `python3 tools/verify.py`: 71 Python tests (10 skipped without python-tuf), 69 Java engine checks in 9 tests.
+- In a venv from `publisher/release/requirements.txt`, `TUF_REFERENCE_REQUIRED=1 python -m unittest tests.test_tuf_vectors tests.test_sign_feed tests.test_build_catalog tests.test_fixture_isolation`: 28 tests passed, none skipped (vectors 6, signing 9, catalog 10, isolation 3).
+- `./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient` passed:
+  - The app ran 62 JVM tests and `:update` ran 13, with no failures. The app adds `CatalogTest` 5, `HttpsFetcherTest` 9, `UpdateRepositoryTest` 10 and `SignedUpdateRoundTripTest` 3 to checkpoint 4's 35. `:update` adds 2 bridge tests to 11.
+  - Lint: 0 errors, 7 warnings, the same as checkpoint 4.
+- `zipalign -c -P 16 4` accepted the debug APK.
+
+Artifacts at 9539368 (clean builds, JDK 21):
+- Debug APK: SHA-256 `9bfe92db0be4bbf72570ce0ce5ba91afd14dfe6f5d8c74983b0ef9e58937489c`, 13,917,756 bytes, the same from two clean builds. With `-PtufBridge=off` it is 7,888,339 bytes, so the libraries add 6,029,417 bytes.
+- Test APK: SHA-256 `d298e1193a80152190da2692afa6989d40aee7be743759b86feb14bb9a1003fb`.
+- `lib/arm64-v8a/libtuf_bridge.so`: 2,756,168 bytes, `3913a3b011f9c8c3f37ceb5b49dbb7bcbf7d9b9d524e7cf5c5fddb1f145af1f2`. `lib/x86_64/libtuf_bridge.so`: 3,256,744 bytes, `fe79a81db2b5ba284a81bfc0df34b314c7bd2ce27a29e0429a13f4972fec9c28`. A rebuild from another directory, with a new target directory, gave the same two hashes.
+- The sizes in the 9539368 commit message (7,916,391 and 13,951,636 bytes) came from incremental builds. The values above are from clean builds.
+
+Commands:
+```bash
+python3 -m venv venv-tuf && venv-tuf/bin/pip install --require-hashes -r publisher/release/requirements.txt
+TUF_REFERENCE_REQUIRED=1 venv-tuf/bin/python -m unittest tests.test_tuf_vectors tests.test_sign_feed tests.test_build_catalog tests.test_fixture_isolation
+./gradlew :app:testDebugUnitTest --tests 'com.zfkirke0109.threatscanner.updates.*'
+./gradlew --rerun-tasks :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
+"$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk
+./gradlew --rerun-tasks :app:assembleDebug -PtufBridge=off
+```
+
+**Decisions**
+- The client keeps verified record files in memory instead of staging them in app-private storage. A reader-1 generation holds at most 32 MiB of record files; the client checks this before downloading them, and the publisher refuses to build more. Nothing unverified reaches the disk, and a killed process leaves nothing to clean up. A later reader with larger generations needs streamed staging.
+- Each update needs two refreshes. The first fetches only the catalog, so a stale, conflicting, already active or oversized generation costs one small download. The second fetches the catalog with all its record files against one trusted state. A catalog that changes between them is read again once, then deferred.
+- Expired metadata is rejected, not deferred: retrying cannot help until the publisher signs again. A backward clock is deferred, because the device can fix it.
+- Schema v2 was changed in place, because it has not shipped. Debug builds from 4093c19 to 6a3fb7d have to be uninstalled or have their data cleared; see the resume point.
+- Generation 1's identity is now the SHA-256 of `seed/catalog.json`, the bytes the feed signs, instead of `provenance.json`.
+- `org.json` accepts some input that strict JSON refuses, such as single quotes, comments and unquoted names. Only an authenticated catalog reaches the parser, so this is accepted. The parser's own checks still enforce the expected types.
+- `-PtufBridge=off` keeps a build without Rust or the NDK possible; that APK has no update path.
+- Moving the free-space checks to `StorageManager` stays open. It needs a device to verify, and it is tracked with issue 07.
+- The app's strings still name Échap as the only source, and the report does not show the data date. Issue 07 shows the data date and the verified-until time. Source names and credits for several sources come with the evidence policy (issue 10).
+
+**Blockers**
+- `TufBridgeOnDeviceTest`, `DocumentScanTest` and the fixture test need a device or an emulator with KVM, as in checkpoint 3.
+- The CI changes for issue 06 (the NDK, the Rust targets, the zipalign check and the python-tuf suites) have not been observed on GitHub Actions, because `api.github.com` is blocked here.
 - The other blockers are unchanged from checkpoint 3.

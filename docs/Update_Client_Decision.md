@@ -1,6 +1,6 @@
 # Update client decision (issue 03)
 
-**Decision.** The update trust implementation for the local signed-feed work in issue 06 is [tough](https://github.com/awslabs/tough) 0.24.0, behind the one-call JNI bridge in `native/tuf-bridge`. **Online activation stays off.** The app still reads only the bundled seed. The bridge is not packaged in the APK, and nothing in the app calls it. Activation needs issue 06's signed round trip on Android SQLite and bridge runs on API 28 and API 37, which could not run here (see [Open items](#open-items)).
+**Decision.** The update trust implementation for the local signed-feed work in issue 06 is [tough](https://github.com/awslabs/tough) 0.24.0, behind the one-call JNI bridge in `native/tuf-bridge`. **Online activation stays off.** Issue 06 packages the bridge for arm64-v8a and x86_64 and adds the update client in `app/src/main/java/com/zfkirke0109/threatscanner/updates/`. A signed round trip exercises the client on the host, from HTTPS through the bridge into Android SQLite. Nothing in the app starts an update yet, and the app ships no production root or repository URL; those are maintainer decisions. Activation also needs bridge runs on API 28 and API 37, which could not run here (see [Open items](#open-items)).
 
 Branch `work/execution`. Every number below was produced on this branch; the commit is given where it matters. Anything not measured is marked *not evaluated*.
 
@@ -11,7 +11,7 @@ Branch `work/execution`. Every number below was produced on this branch; the com
 | Java API | `TufBridge.refreshAndFetch(shippedRoot, datastoreDir, metadataBaseUrl, targetsBaseUrl, String[] targetNames, maxTargetBytes, Fetcher)` → `byte[][]` |
 | Reference vectors | 13 vectors, 16 steps (6 accept, 10 reject): the bridge matches python-tuf 7.0.1 on all 16, including after a restart in a new JVM |
 | Upstream suite | [tuf-conformance](https://github.com/theupdateframework/tuf-conformance) at `bb7eb05`: 119 tests, 90 pass, 29 expected failures, each explained below |
-| Android | arm64-v8a 2,762,952 bytes, x86_64 3,270,440 bytes; 16 KiB-aligned; reproducible |
+| Android | Built by `:app:tufBridgeAndroid` (issue 06): arm64-v8a 2,756,168 bytes, x86_64 3,256,744 bytes; 16 KiB-aligned; the same bytes from another checkout path; packaged uncompressed, adding 6,029,417 bytes to the debug APK |
 | Advisories | `cargo-audit` 0.23.0: none for the 143 crates in `Cargo.lock` |
 
 ## Evidence
@@ -117,10 +117,61 @@ Built with NDK 28.2.13676358 for API 28 (the app's minSdk). Results at 744cfb1:
 - **Reproducibility.** A second arm64 build in a separate target directory produced the same sha256, and so did the two at f0f71ce.
 - **Size.** The release profile uses `opt-level = "z"`. At opt-level 3 the 03.4 source built to 4,485,792 bytes for arm64 and 5,122,576 for x86_64. A day's work is a few signature checks and one hash, so the smaller library wins.
 - **Linked code.** Most of the size is aws-lc, which tough links unconditionally through `aws-lc-rs` and `rustls`, even without its `http` feature. `ring` is not linked.
-- **APK impact** once packaged, and per-ABI delivery: *not evaluated* until issue 06 packages the library.
+- **APK impact**: see [Packaging](#packaging-issue-06). Per-ABI delivery through an App Bundle is an issue 14 decision.
 - **32-bit ABIs** (armeabi-v7a, x86): *not built*. A device on those ABIs would have no update path and would keep the bundled seed. This is an issue 13/14 decision.
 
 The cross-build commands are in `docs/Status.md` under checkpoint 3.
+
+## Packaging (issue 06)
+
+`:app:tufBridgeAndroid` builds both ABIs with NDK 28.2.13676358 for API 28, then runs `tools/check_elf_alignment.py`. The build fails unless every LOAD segment suits 16 KiB pages. Every variant packages the libraries unchanged and uncompressed: `keepDebugSymbols` stops AGP stripping them a second time. CI checks the APK with `zipalign -c -P 16`. `-PtufBridge=off` builds without the libraries, and that APK has no update path.
+
+The 03.4 libraries embedded 174 absolute paths from the cargo registry (`/root/.cargo/registry/src/…`), so a build on another machine could not match them. The task now replaces paths at build time:
+- rustc gets `--remap-path-prefix` for the cargo home and the crate directory;
+- the C compiler, which builds aws-lc, gets `-ffile-prefix-map` for the cargo home.
+
+At 9539368:
+
+| ABI | Bytes | sha256 | LOAD alignment | Absolute paths |
+|---|---|---|---|---|
+| arm64-v8a | 2,756,168 | `3913a3b011f9c8c3f37ceb5b49dbb7bcbf7d9b9d524e7cf5c5fddb1f145af1f2` | 4 × 0x4000 | 0 |
+| x86_64 | 3,256,744 | `fe79a81db2b5ba284a81bfc0df34b314c7bd2ce27a29e0429a13f4972fec9c28` | 4 × 0x4000 | 0 |
+
+A rebuild with the same flags from another directory, with a new target directory, gave the same two hashes. A different cargo home was not tried.
+
+Two clean debug builds with the libraries gave the same APK, 13,917,756 bytes. A clean build with `-PtufBridge=off` is 7,888,339 bytes. The libraries therefore add 6,029,417 bytes, 16,505 bytes more than their combined size.
+
+`TufBridgeOnDeviceTest` loads the packaged library on a device, reads an empty datastore and checks that a plain-http repository fails as `invalid_argument`. It is built, but it has not run.
+
+## The app's client (issue 06)
+
+`UpdateRepository` needs two refreshes per update:
+1. The first fetches `catalog.json` alone. An invalid, older, conflicting or already active generation, one over the reader's limits, or too little space ends the attempt before any record file is downloaded.
+2. The second fetches the catalog again with every record file it names, all verified against one trusted state. If the catalog changed in between, the client starts over once, then defers with `REPOSITORY_CHANGED`.
+
+The verified bytes are imported from memory: a reader-1 generation holds at most 32 MiB of record files, and `publisher/release/build_catalog.py` refuses to build more.
+
+`HttpsFetcher` is the bridge's only network access:
+- the repository's own https host and port only;
+- no redirects and no caches;
+- identity encoding;
+- reads stopped at the cap plus one byte;
+- 15 s connect and 30 s read timeouts, and a 2-minute deadline per request.
+
+`TufTrustedRepository` maps the bridge's failure kinds:
+
+| Kind | Result |
+|---|---|
+| `transport` | `Deferred(TRANSPORT)` |
+| `clock` | `Deferred(CLOCK)` |
+| `internal` | `Deferred(UNAVAILABLE)` |
+| `rejected` | `Rejected(VERIFICATION_FAILED)` |
+| `expired` | `Rejected(METADATA_EXPIRED)` |
+| `not_listed` | `Rejected(NOT_LISTED)` |
+| `too_large` | `Rejected(TOO_LARGE)` |
+| `invalid_argument` | A programming error, thrown |
+
+`SignedUpdateRoundTripTest` runs the nine signed fixture steps through the host library and local HTTPS. Memory on a device: *not evaluated*. The worst case is the 32 MiB of record files plus a copy as Java arrays while they cross JNI.
 
 ## Memory
 
@@ -167,9 +218,12 @@ All are permissive, but several require their notices in the distributed app: aw
 
 ## Open items
 
-- **API 28 and API 37 runs.** These are blocked: the emulator has no KVM, and no device is connected. The acceptance criterion "repeat after restart and on API 28/37" is met on the host only.
-- **Packaging (issue 06).** Build both ABIs in Gradle, package them, and add the cross-build and `tools/check_elf_alignment.py` to CI.
-- **The app's fetcher (issue 06).** Host policy, no redirects, timeouts and caps.
-- **Clock errors (issues 06/07).** Map tough's backward-clock error to its own kind so the app can show an actionable clock message (it is `rejected` today). A clock that once jumped forward blocks updates until real time catches up, so recovery needs a design.
-- **Feed rules for issue 06.** Ed25519 keys, a sha256 for every target, flat target names, no delegations, strictly increasing timestamp versions.
+- **API 28 and API 37 runs.** These are blocked: the emulator has no KVM, and no device is connected. The acceptance criterion "repeat after restart and on API 28/37" is met on the host only. `TufBridgeOnDeviceTest` is ready for a device.
+- **Clock recovery (issue 07).** A backward clock defers an update as `Deferred(CLOCK)`, so issue 07 can show an actionable message. A clock that once jumped forward still blocks updates until real time catches up, so recovery needs a design.
+- **Production trust (issue 14).** No production root, keys or repository URL exist. Creating them, and the signing service, are maintainer decisions.
+- **Closed in issue 06.** Each of these is done:
+  - packaging and the CI cross-build (9539368);
+  - the app's fetcher (`HttpsFetcher`, 3324aab);
+  - the `expired` and `clock` kinds (6a3fb7d);
+  - the feed rules: Ed25519 keys, a sha256 for every target, flat target names, no delegations, strictly increasing versions (`publisher/release/sign_feed.py`, a622b04).
 - **Upstream reports.** The nested-name URL and the equal-version timestamp behavior could be reported to awslabs/tough. Posting is a maintainer decision.

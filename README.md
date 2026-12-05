@@ -33,7 +33,7 @@ python3 tools/scan.py --lookup 2f3bc9ebe8c249f0416f5b0367f34b4b8f6aaa7d351dc5b49
 
 The expected result is `SOURCE_LISTED` with `digest_lookup_only` coverage. It identifies an exact upstream entry. It supplies no malware accuracy estimate.
 
-With JDK 17, Android SDK 37 and Rust 1.85 or later (for the `:update` bridge tests) installed, build the development APK:
+With JDK 17, Android SDK 37, NDK 28.2.13676358, and Rust 1.85 or later with the `aarch64-linux-android` and `x86_64-linux-android` targets installed, build the development APK. Rust builds the update bridge for the host tests and for the APK; add `-PtufBridge=off` to build without it.
 
 ```sh
 ./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug

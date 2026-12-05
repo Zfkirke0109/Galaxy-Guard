@@ -25,11 +25,12 @@ For installed apps, record base APK and available split paths, signing evidence,
 
 ## Reproduce Android builds
 
-Use JDK 17 and Android SDK Platform 37. `:update:test` also needs Rust 1.85 or later, because it builds `native/tuf-bridge` for the host. AGP 9.3.0 has a Gradle 9.5.0 baseline and default Build Tools 36.0.0. The wrapper JAR and binary distribution checksum are pinned. Linux/macOS use `./gradlew`, or `bash gradlew` if a ZIP extractor drops execute permission. On Windows use `gradlew.bat`. Run from the project root. [Android 17 SDK](https://developer.android.com/about/versions/17/setup-sdk) · [AGP toolchain matrix](https://developer.android.com/build/releases/agp-9-3-0-release-notes) · [Gradle checksums](https://gradle.org/release-checksums/)
+Use JDK 17, Android SDK Platform 37, NDK 28.2.13676358, and Rust 1.85 or later with the `aarch64-linux-android` and `x86_64-linux-android` targets. Rust builds `native/tuf-bridge`: for the host, for `:update:test` and the app's JVM tests, and for both ABIs, which the APK packages (`:app:tufBridgeAndroid`). `-PtufBridge=off` builds an APK without the bridge, and that APK has no update path. AGP 9.3.0 has a Gradle 9.5.0 baseline and default Build Tools 36.0.0. The wrapper JAR and binary distribution checksum are pinned. Linux/macOS use `./gradlew`, or `bash gradlew` if a ZIP extractor drops execute permission. On Windows use `gradlew.bat`. Run from the project root. [Android 17 SDK](https://developer.android.com/about/versions/17/setup-sdk) · [AGP toolchain matrix](https://developer.android.com/build/releases/agp-9-3-0-release-notes) · [Gradle checksums](https://gradle.org/release-checksums/)
 
 ```sh
 python3 tools/verify.py
-sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+rustup target add aarch64-linux-android x86_64-linux-android
 ./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
