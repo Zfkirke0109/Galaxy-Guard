@@ -183,6 +183,13 @@ class CatalogTests(unittest.TestCase):
             self.build(self.candidate("big", [digest(1), digest(2), digest(3)]))
         with patch.object(build_catalog, "MAX_SOURCES", 1), self.assertRaisesRegex(ValueError, "sources"):
             self.build(self.candidate("a", [digest(1)]), self.candidate("b", [digest(2)], source="beta"))
+        # A reader-1 app holds a generation's record files in memory, at most 32 MiB together.
+        self.assertEqual(build_catalog.MAX_GENERATION_BYTES, 32 * 1024 * 1024)
+        two = [self.candidate("c", [digest(1)]), self.candidate("d", [digest(2)], source="beta")]
+        with patch.object(build_catalog, "MAX_GENERATION_BYTES", 129), self.assertRaisesRegex(ValueError, "bytes"):
+            self.build(*two)
+        with patch.object(build_catalog, "MAX_GENERATION_BYTES", 130):
+            self.assertIn("beta.sha256", self.build(*two))
 
     def test_the_bundle_is_written_whole_into_a_new_directory(self):
         files = self.build(self.candidate("a", [digest(1)]))

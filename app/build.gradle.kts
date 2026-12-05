@@ -1,8 +1,12 @@
+import javax.inject.Inject
+
 plugins { id("com.android.application") }
 
 android {
     namespace = "com.zfkirke0109.threatscanner"
     compileSdk = 37
+    // Cross-builds native/tuf-bridge (see tufBridgeAndroid below).
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.zfkirke0109.threatscanner"
@@ -24,6 +28,8 @@ android {
     sourceSets["androidTest"].assets.srcDir(rootProject.file("fixtures"))
     // Robolectric JVM tests read the bundled seed through the merged assets and use Android's SQLite.
     testOptions.unitTests.isIncludeAndroidResources = true
+    // libtuf_bridge.so is stripped by cargo and checked as built; packaging it unchanged keeps those checks valid.
+    packaging.jniLibs.keepDebugSymbols += "**/libtuf_bridge.so"
 }
 
 dependencies {
@@ -53,4 +59,89 @@ tasks.withType<Test>().configureEach {
     inputs.file(tufBridge)
     inputs.dir(feedFixtures)
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dtuf.bridge.library=" + tufBridge.asFile.absolutePath) })
+}
+
+/**
+ * Issue 06: the TUF bridge for each Android ABI, cross-built with the pinned NDK for the app's minSdk. Build paths
+ * are replaced so that any checkout and cargo home give the same bytes, and the build fails unless every LOAD
+ * segment suits 16 KiB pages. Building with -PtufBridge=off leaves it out; the app then has no update path.
+ */
+abstract class TufBridgeAndroid @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val crate: DirectoryProperty
+
+    @get:Internal
+    abstract val ndk: DirectoryProperty
+
+    @get:Input
+    abstract val ndkVersion: Property<String>
+
+    @get:Input
+    abstract val minSdk: Property<Int>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val alignmentCheck: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val jniLibs: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val crateDir = crate.get().asFile
+        val os = System.getProperty("os.name").lowercase()
+        val host = when {
+            os.startsWith("linux") -> "linux-x86_64"
+            os.startsWith("mac") -> "darwin-x86_64"
+            else -> throw GradleException("Cross-building the TUF bridge needs a Linux or macOS host; build with -PtufBridge=off")
+        }
+        val bin = ndk.get().asFile.resolve("toolchains/llvm/prebuilt/$host/bin")
+        val cargoHome = System.getenv("CARGO_HOME") ?: File(System.getProperty("user.home"), ".cargo").path
+        val env = mutableMapOf("RUSTFLAGS" to "--remap-path-prefix=$cargoHome=/cargo --remap-path-prefix=${crateDir.path}=/tuf-bridge")
+        for (triple in ABIS.keys) {
+            val key = triple.replace('-', '_')
+            val clang = bin.resolve("$triple${minSdk.get()}-clang").path
+            env["CC_$key"] = clang
+            env["AR_$key"] = bin.resolve("llvm-ar").path
+            env["CFLAGS_$key"] = "-ffile-prefix-map=$cargoHome=/cargo"
+            env["CARGO_TARGET_${key.uppercase()}_LINKER"] = clang
+        }
+        exec.exec {
+            workingDir = crateDir
+            environment(env)
+            commandLine(listOf("cargo", "build", "--release", "--locked") + ABIS.keys.flatMap { listOf("--target", it) })
+        }
+        val out = jniLibs.get().asFile
+        out.deleteRecursively()
+        val libraries = ABIS.map { (triple, abi) ->
+            crateDir.resolve("target/$triple/release/libtuf_bridge.so").copyTo(out.resolve("$abi/libtuf_bridge.so"))
+        }
+        exec.exec { commandLine(listOf("python3", alignmentCheck.get().asFile.path) + libraries.map { it.path }) }
+    }
+
+    companion object {
+        /** Rust target to Android ABI. 32-bit ABIs are not built; docs/Update_Client_Decision.md records why. */
+        val ABIS = mapOf("aarch64-linux-android" to "arm64-v8a", "x86_64-linux-android" to "x86_64")
+    }
+}
+
+if (providers.gradleProperty("tufBridge").orNull != "off") {
+    val crate = rootProject.layout.projectDirectory.dir("native/tuf-bridge")
+    val tufBridgeAndroid = tasks.register<TufBridgeAndroid>("tufBridgeAndroid") {
+        description = "Cross-builds the TUF bridge for each packaged ABI and checks its page alignment."
+        this.crate.set(crate)
+        sources.from(crate.file("Cargo.toml"), crate.file("Cargo.lock"), crate.file("build.rs"), crate.dir("src"))
+        ndk.set(androidComponents.sdkComponents.ndkDirectory)
+        ndkVersion.set(android.ndkVersion)
+        minSdk.set(android.defaultConfig.minSdk!!)
+        alignmentCheck.set(rootProject.layout.projectDirectory.file("tools/check_elf_alignment.py"))
+        jniLibs.set(layout.buildDirectory.dir("generated/tufBridge/jniLibs"))
+    }
+    androidComponents.onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(tufBridgeAndroid, TufBridgeAndroid::jniLibs)
+    }
 }

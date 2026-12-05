@@ -33,6 +33,8 @@ MIN_READER = 1
 MAX_SOURCES = 16
 MAX_RECORDS = 200_000
 RECORD = 65
+# A reader-1 app downloads a generation's record files into memory: at most this many bytes together.
+MAX_GENERATION_BYTES = 32 * 1024 * 1024
 HEX64 = re.compile(r"[0-9a-f]{64}")
 RECORD_HEX = re.compile(rb"[0-9a-f]{64}\n")
 SOURCE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -163,6 +165,9 @@ def catalog(generation, sources, withdrawals=(), data_as_of=None) -> bytes:
     keys = [(w["source"], w["sha256"]) for w in withdrawals]
     if len(set(keys)) != len(keys):
         raise ValueError("A withdrawal appears more than once")
+    size = sum(s["count"] for s in sources) * RECORD
+    if size > MAX_GENERATION_BYTES:
+        raise ValueError(f"The record files total {size} bytes; reader {MIN_READER} downloads {MAX_GENERATION_BYTES}")
     newest = max(s["source_date"] for s in sources)
     data_as_of = newest if data_as_of is None else utc(data_as_of, "data_as_of")
     if data_as_of < newest:
