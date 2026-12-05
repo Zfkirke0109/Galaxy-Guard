@@ -22,6 +22,9 @@ jobs:
           TUF_REFERENCE_REQUIRED=1 "$RUNNER_TEMP/tuf/bin/python" -m unittest tests.test_tuf_vectors tests.test_sign_feed -v
       - name: Install the pinned Android SDK targets and the NDK for the TUF bridge
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"'
+      # Issue 09.4: the identity tests sign copies of these templates; each must be what aapt2 builds from its manifest.
+      - name: Check the test APK templates against aapt2's output
+        run: python3 tools/make_test_apks.py --check
       - name: Add the Rust targets for the packaged ABIs
         run: rustup target add aarch64-linux-android x86_64-linux-android
       # The app's Robolectric tests run on JDK 21 (Android 17's platform jar is Java 21 bytecode); the build stays on 17.

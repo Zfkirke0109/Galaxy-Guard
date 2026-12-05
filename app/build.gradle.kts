@@ -55,9 +55,13 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.10.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.work:work-runtime:2.12.0")
+    // Issue 09: verifies the signatures of APK files the user picks, as Android would for each platform checked.
+    implementation("com.android.tools.build:apksig:9.5.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.work:work-testing:2.12.0")
     testImplementation("org.robolectric:robolectric:4.18.1")
+    // Issue 09: self-signed certificates for disposable test keys. Robolectric already brings bcprov 1.86.
+    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.86")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

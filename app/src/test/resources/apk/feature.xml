@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue 09: a harmless feature split of base.xml's package, without code. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.example.harmless"
+    android:versionCode="1"
+    split="feature"
+    android:isFeatureSplit="true">
+    <application android:hasCode="false" />
+</manifest>

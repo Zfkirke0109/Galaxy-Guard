@@ -574,6 +574,23 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(len(zipalign), 2)
         self.assertNotIn("apk/debug/app-debug.apk", workflow)
 
+    def test_ci_checks_the_test_apk_templates(self):
+        # Issue 09.4: the identity tests sign copies of unsigned templates that aapt2 compiles from manifests. CI
+        # rebuilds them once the SDK is installed and fails if a committed template differs from its manifest.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("make_test_apks", ROOT / "tools/make_test_apks.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        templates = ROOT / "app/src/test/resources/apk"
+        self.assertEqual(sorted(tool.APKS), sorted(path.name for path in templates.glob("*.apk")))
+        for apk, (manifest, min_sdk) in tool.APKS.items():
+            self.assertTrue((templates / manifest).is_file(), manifest)
+            self.assertGreaterEqual(min_sdk, 28, apk)
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        check = workflow.index("run: python3 tools/make_test_apks.py --check")
+        self.assertLess(workflow.index('"build-tools;36.0.0"'), check)
+        self.assertLess(check, workflow.index("gradlew"))
+
     def test_ci_checks_tuf_vectors_against_the_reference(self):
         # Without python-tuf the reference tests skip; CI installs the hash-locked set and makes a skip fail.
         workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")

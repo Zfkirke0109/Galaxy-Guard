@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue 09: a harmless APK without code for Android 13 (API 33) and later. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.example.harmless"
+    android:versionCode="2"
+    android:versionName="2.0">
+    <application android:hasCode="false" android:label="Harmless" />
+</manifest>

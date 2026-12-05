@@ -21,6 +21,10 @@ Begin with one read at a time and a 64 KiB streaming buffer. The starter accepts
 
 For initial archive support propose a 2,000-member cap, one nested archive level, 32 MiB of expanded data per member, 128 MiB cumulative output and a 100:1 expansion ratio once at least 1 MiB has expanded. Measure actual bytes while streaming. Give each parse a 30-second CPU/wall budget with an overall user operation timeout, honor cancellation and close descriptors. Run risky complex parsing in a constrained worker with a narrow file-descriptor interface. Prefer streaming member inspection. Treat duplicate paths, ambiguous names, unsupported compression, encrypted members, symlinks and missing APK splits as concrete coverage events. Keep all parsing static and app-private. Downloaded rule data may select only bounded operations already shipped in the application.
 
+Issue 09.2 checks who signed an APK file with Google's apksig 9.5.3, the library behind `apksigner`. `ApkIdentityInspector` verifies every platform from the APK's own minimum SDK, or Android 9 if that is higher, up to the device's platform. It then takes the signers that the device's platform uses: since Android 13 an APK can name a rotated key for newer releases only (scheme v3.1), and apksig's own summary of such an APK can name a signer that the device does not use. A package name and version code are reported only with a verified signature. apksig reads the central directory, the APK Signing Block and some entries whole into memory, and its JAR signature check inflates every covered entry. Before apksig reads a file, the check therefore refuses, as `OVERSIZE`, a file over 256 MiB, and a central directory, signing block or entry that apksig reads whole (the manifest, the JAR signature files and the source stamp) over 16 MiB. Every read goes through a guard that ends the check on cancellation, on thread interruption or after 30 seconds, and the guard checks again after each 64 KiB of a long read. A stopped check has no identity, whatever apksig made of the read it interrupted. A read failure is `READ_ERROR`, and a file that apksig cannot parse is invalid.
+
+The identity tests sign harmless APKs at test time with keys they generate and discard. `tools/make_test_apks.py` compiles the unsigned templates in `app/src/test/resources/apk` from their manifests with aapt2; `--check` rebuilds them and fails if a committed template differs. CI runs the check after it installs the SDK.
+
 For installed apps, record base APK and available split paths, signing evidence, package version and update timestamp before and after scanning. Invalidate caches on any change. Validate split membership, package/version consistency and signer-set parity before aggregating evidence. Avoid scanning a base APK twice and presenting both copies as independent evidence. [App bundle format](https://developer.android.com/guide/app-bundle/app-bundle-format) · [Installed split paths](https://developer.android.com/reference/android/content/pm/ApplicationInfo#splitSourceDirs)
 
 ## Reproduce Android builds
@@ -30,6 +34,7 @@ Use JDK 17, Android SDK Platform 37, NDK 28.2.13676358, and Rust 1.85 or later w
 ```sh
 python3 tools/verify.py
 sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+python3 tools/make_test_apks.py --check
 rustup target add aarch64-linux-android x86_64-linux-android
 ./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
