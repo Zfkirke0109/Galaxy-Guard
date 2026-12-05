@@ -1,12 +1,15 @@
 package com.zfkirke0109.threatscanner.update;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -65,8 +68,47 @@ public class TufBridgeVectorTest {
             }
         }
         for (String kind : kinds) {
-            assertTrue(kind, kind.endsWith("=rejected") || kind.equals("target_unlisted=not_listed"));
+            assertTrue(kind, kind.endsWith("=rejected") || kind.equals("target_unlisted=not_listed")
+                    || kind.equals("timestamp_expired=expired"));
         }
+        assertTrue(kinds.toString(), kinds.contains("timestamp_expired=expired"));
+    }
+
+    @Test
+    public void aClockBehindTheLastKnownTimeIsItsOwnFailure() throws Exception {
+        // tough records the latest time it has seen; a device clock earlier than that cannot verify freshness.
+        Path valid = VectorSteps.vectors().resolve("valid");
+        byte[] root = Files.readAllBytes(valid.resolve("trusted_root.json"));
+        Path store = tmp.newFolder().toPath();
+        TufBridge.Fetcher fetcher = VectorSteps.fetcher(valid.resolve("step-1"), new AtomicInteger());
+        refresh(root, store, fetcher);
+        Path known = store.resolve("latest_known_time.json");
+        String text = Files.readString(known);
+        assertTrue(text, text.matches("\"[0-9]{4}-[^\"]+\"\\s*"));
+        Files.writeString(known, "\"2999" + text.substring(5));
+        assertKind("clock", () -> refresh(root, store, fetcher));
+    }
+
+    @Test
+    public void trustedExpiryReadsWhatTheLastRefreshVerified() throws Exception {
+        Path valid = VectorSteps.vectors().resolve("valid");
+        byte[] root = Files.readAllBytes(valid.resolve("trusted_root.json"));
+        Path store = tmp.newFolder().toPath();
+        assertArrayEquals(new String[4], TufBridge.trustedExpiry(store.toString()));
+        assertNull(TufBridge.trustedUntil(store.toString()));
+        refresh(root, store, VectorSteps.fetcher(valid.resolve("step-1"), new AtomicInteger()));
+        String until = "2099-12-31T00:00:00Z";
+        assertArrayEquals(new String[] {until, until, until, until}, TufBridge.trustedExpiry(store.toString()));
+        assertEquals(Instant.parse(until), TufBridge.trustedUntil(store.toString()));
+        // A role that is not trusted yet means there is no complete trusted state.
+        Files.delete(store.resolve("snapshot.json"));
+        assertNull(TufBridge.trustedUntil(store.toString()));
+        assertKind("invalid_argument", () -> TufBridge.trustedExpiry(null));
+    }
+
+    private static byte[][] refresh(byte[] root, Path store, TufBridge.Fetcher fetcher) throws TufBridge.TufException {
+        return TufBridge.refreshAndFetch(root, store.toString(), VectorSteps.BASE + "metadata/",
+                VectorSteps.BASE + "targets/", new String[0], 1024, fetcher);
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.zfkirke0109.threatscanner.update;
 
 import java.io.IOException;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 
 /**
  * The tough TUF client behind one JNI call (issue 03 spike). Nothing here is used by the app until the update
@@ -33,7 +35,9 @@ public final class TufBridge {
 
         /**
          * One of {@code invalid_argument}, {@code not_listed}, {@code too_large}, {@code transport},
-         * {@code rejected} (TUF verification failed) or {@code internal}.
+         * {@code rejected} (TUF verification failed), {@code expired} (trusted metadata has expired: a freeze,
+         * or a repository that stopped re-signing), {@code clock} (the device clock reads earlier than a time this
+         * datastore has already seen) or {@code internal}.
          */
         public String kind() {
             return kind;
@@ -50,4 +54,33 @@ public final class TufBridge {
      */
     public static native byte[][] refreshAndFetch(byte[] shippedRoot, String datastoreDir, String metadataBaseUrl,
             String targetsBaseUrl, String[] targetNames, long maxTargetBytes, Fetcher fetcher) throws TufException;
+
+    /**
+     * The expiry of each top-level role trusted in {@code datastoreDir}, as RFC 3339 text in the order root,
+     * timestamp, snapshot, targets. An entry is null while that role is not trusted. Reads only the datastore.
+     */
+    public static native String[] trustedExpiry(String datastoreDir) throws TufException;
+
+    /**
+     * When the metadata trusted in {@code datastoreDir} stops verifying: the earliest expiry of the four top-level
+     * roles, or null until all four are trusted. After a failed refresh it still describes what was last accepted.
+     */
+    public static Instant trustedUntil(String datastoreDir) throws TufException {
+        Instant earliest = null;
+        for (String text : trustedExpiry(datastoreDir)) {
+            if (text == null) {
+                return null;
+            }
+            Instant expires;
+            try {
+                expires = Instant.parse(text);
+            } catch (DateTimeParseException e) {
+                throw new TufException("internal", "unreadable expiry " + text);
+            }
+            if (earliest == null || expires.isBefore(earliest)) {
+                earliest = expires;
+            }
+        }
+        return earliest;
+    }
 }

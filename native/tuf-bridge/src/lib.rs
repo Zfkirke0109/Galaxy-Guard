@@ -46,6 +46,10 @@ enum Failure {
     Transport(ToughError),
     /// Metadata or target bytes failed TUF verification, or the repository lacks a required file.
     Rejected(ToughError),
+    /// Trusted metadata has expired: a freeze attack, or a repository that stopped re-signing.
+    Expired(ToughError),
+    /// The device clock reads earlier than a time this datastore has already seen.
+    Clock(ToughError),
     /// The local runtime could not start.
     Internal(String),
 }
@@ -58,6 +62,8 @@ impl Failure {
             Failure::TooLarge(..) => "too_large",
             Failure::Transport(_) => "transport",
             Failure::Rejected(_) => "rejected",
+            Failure::Expired(_) => "expired",
+            Failure::Clock(_) => "clock",
             Failure::Internal(_) => "internal",
         }
     }
@@ -69,7 +75,9 @@ impl fmt::Display for Failure {
             Failure::InvalidArgument(why) | Failure::Internal(why) => f.write_str(why),
             Failure::NotListed(name) => write!(f, "{name} is not a listed target"),
             Failure::TooLarge(length, cap) => write!(f, "listed length {length} exceeds the cap of {cap} bytes"),
-            Failure::Transport(error) | Failure::Rejected(error) => write!(f, "{error}"),
+            Failure::Transport(error) | Failure::Rejected(error) | Failure::Expired(error) | Failure::Clock(error) => {
+                write!(f, "{error}")
+            }
         }
     }
 }
@@ -213,6 +221,26 @@ fn anchor(shipped: &[u8], datastore: &Path) -> Vec<u8> {
     }
 }
 
+/// The failure kind of a tough error. A failed fetcher decides first, because tough reports some verification
+/// failures (a target longer than its listing) as transport errors.
+fn classify(error: ToughError, fetcher_failed: bool) -> Failure {
+    match error {
+        _ if fetcher_failed => Failure::Transport(error),
+        ToughError::ExpiredMetadata { .. } => Failure::Expired(error),
+        ToughError::SystemTimeSteppedBackward { .. } => Failure::Clock(error),
+        _ => Failure::Rejected(error),
+    }
+}
+
+/// The datastore files of the top-level roles, in the order `trustedExpiry` reports them.
+const ROLE_FILES: [&str; 4] = ["root.json", "timestamp.json", "snapshot.json", "targets.json"];
+
+/// `signed.expires` of a metadata file that tough persisted after verifying it.
+fn expires(bytes: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    Some(value.get("signed")?.get("expires")?.as_str()?.to_string())
+}
+
 fn refresh_and_fetch(request: Request, transport: JavaTransport) -> Result<Vec<Vec<u8>>, Failure> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -221,9 +249,7 @@ fn refresh_and_fetch(request: Request, transport: JavaTransport) -> Result<Vec<V
         .map_err(|e| Failure::InvalidArgument(format!("datastore {}: {e}", request.datastore.display())))?;
     let root = anchor(&request.shipped_root, &request.datastore);
     let fetcher_failed = Arc::clone(&transport.failed);
-    let failure = |error: ToughError| {
-        if fetcher_failed.load(Ordering::Relaxed) { Failure::Transport(error) } else { Failure::Rejected(error) }
-    };
+    let failure = |error: ToughError| classify(error, fetcher_failed.load(Ordering::Relaxed));
     runtime.block_on(async {
         let repository = RepositoryLoader::new(&root, request.metadata_base_url, request.targets_base_url)
             .transport(transport)
@@ -363,6 +389,38 @@ pub extern "system" fn Java_com_zfkirke0109_threatscanner_update_TufBridge_refre
         .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// `static native String[] trustedExpiry(String datastoreDir) throws TufException`
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_zfkirke0109_threatscanner_update_TufBridge_trustedExpiry<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    datastore: JString<'caller>,
+) -> JObjectArray<'caller, JString<'caller>> {
+    unowned_env
+        .with_env(|env| -> jni::errors::Result<JObjectArray<'caller, JString<'caller>>> {
+            if datastore.is_null() {
+                throw(env, &Failure::InvalidArgument("datastoreDir is null".into()))?;
+                return Ok(JObjectArray::<JString>::null());
+            }
+            let directory = match datastore.try_to_string(env) {
+                Ok(text) => PathBuf::from(text),
+                Err(e) => {
+                    throw(env, &Failure::InvalidArgument(format!("datastoreDir: {e}")))?;
+                    return Ok(JObjectArray::<JString>::null());
+                }
+            };
+            let array = JObjectArray::<JString>::new(env, ROLE_FILES.len(), JString::null())?;
+            for (index, file) in ROLE_FILES.iter().enumerate() {
+                if let Some(text) = std::fs::read(directory.join(file)).ok().and_then(|bytes| expires(&bytes)) {
+                    let element = env.new_string(text)?;
+                    array.set_element(env, index, &element)?;
+                }
+            }
+            Ok(array)
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +436,13 @@ mod tests {
         std::fs::write(dir.join("root.json"), b"not json").unwrap();
         assert_eq!(anchor(shipped, &dir), shipped.to_vec());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn expiry_comes_from_the_signed_part() {
+        assert_eq!(expires(br#"{"signed":{"expires":"2099-12-31T00:00:00Z"}}"#).as_deref(), Some("2099-12-31T00:00:00Z"));
+        assert_eq!(expires(br#"{"expires":"2099-12-31T00:00:00Z"}"#), None);
+        assert_eq!(expires(b"not json"), None);
     }
 
     #[test]
