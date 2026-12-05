@@ -1,0 +1,75 @@
+{
+ "signatures": [
+  {
+   "keyid": "31504188952d043334c59ec5c15fd3084e9f1eba85636163d408c12ac6198eb2",
+   "sig": "a59a0374cffdfb660a76f4804dacb9efdfc0bab984affdc20236e117b8705d6bd27e0f8c616a9004e8203d6338235986dff1e7f9195b45091cf4a8158909810e"
+  },
+  {
+   "keyid": "5cb922ae3dc560980835819f890c47e806f42137f0c20f3756dbb12e029d1d4e",
+   "sig": "239723e9d4c2e0a35acb9a30fc54b924ce399eecfca1754cd3c29dd5f453613229f9787a1921b89d63fd1aa9b0cfc37aed8b4dadd5a43918f16e744f73269208"
+  }
+ ],
+ "signed": {
+  "_type": "root",
+  "consistent_snapshot": true,
+  "expires": "2099-12-31T00:00:00Z",
+  "keys": {
+   "2e4f1c07fa7751b84c424928f694ec14812b953ad0e40fddf0a451141ee8f3e7": {
+    "keytype": "ed25519",
+    "keyval": {
+     "public": "93287ba2aa0ebf38ee615fa1349747ca2c7bd32493c24d63049c6ca466bd6c72"
+    },
+    "scheme": "ed25519"
+   },
+   "5cb922ae3dc560980835819f890c47e806f42137f0c20f3756dbb12e029d1d4e": {
+    "keytype": "ed25519",
+    "keyval": {
+     "public": "97584d98c963ef7131765b9e667711d36d485babfe72da9c906e1d8144f27589"
+    },
+    "scheme": "ed25519"
+   },
+   "a8364146d72ce3ec53cb5ad71eb8e34047848378dc62b9a0734192be9b2bbb67": {
+    "keytype": "ed25519",
+    "keyval": {
+     "public": "201b69f191de0c6c593209d702d3a4924a9cfc8fff5b68c7b452c312f445d182"
+    },
+    "scheme": "ed25519"
+   },
+   "ba726ecea6b866b64bf6b89bde5f0a861d2c1beadefe8351e4ebd8251b9afd5a": {
+    "keytype": "ed25519",
+    "keyval": {
+     "public": "aefc602ce268e35d808c4cac977b0728ae3794975e6ea4ad953f33c0e38d0d51"
+    },
+    "scheme": "ed25519"
+   }
+  },
+  "roles": {
+   "root": {
+    "keyids": [
+     "5cb922ae3dc560980835819f890c47e806f42137f0c20f3756dbb12e029d1d4e"
+    ],
+    "threshold": 1
+   },
+   "snapshot": {
+    "keyids": [
+     "2e4f1c07fa7751b84c424928f694ec14812b953ad0e40fddf0a451141ee8f3e7"
+    ],
+    "threshold": 1
+   },
+   "targets": {
+    "keyids": [
+     "ba726ecea6b866b64bf6b89bde5f0a861d2c1beadefe8351e4ebd8251b9afd5a"
+    ],
+    "threshold": 1
+   },
+   "timestamp": {
+    "keyids": [
+     "a8364146d72ce3ec53cb5ad71eb8e34047848378dc62b9a0734192be9b2bbb67"
+    ],
+    "threshold": 1
+   }
+  },
+  "spec_version": "1.0.31",
+  "version": 2
+ }
+}

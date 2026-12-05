@@ -33,10 +33,10 @@ python3 tools/scan.py --lookup 2f3bc9ebe8c249f0416f5b0367f34b4b8f6aaa7d351dc5b49
 
 The expected result is `SOURCE_LISTED` with `digest_lookup_only` coverage. It identifies an exact upstream entry. It supplies no malware accuracy estimate.
 
-With JDK 17 and Android SDK 37 installed, build the development APK:
+With JDK 17, Android SDK 37 and Rust 1.85 or later (for the `:update` bridge tests) installed, build the development APK:
 
 ```sh
-./gradlew :engine:check :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
 Open the debug app and choose either harmless fixture through Android's file picker. The starter's main manifest requests no permissions. Check the merged manifest when building a distribution variant. The expected APK path, CI recipe and stock S26 verification steps are in the Android guide.

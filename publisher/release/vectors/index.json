@@ -11,6 +11,7 @@
     "root_rotation",
     "root_rotation_old_threshold",
     "root_rotation_new_threshold",
+    "root_rotation_withheld_after_restart",
     "target_unlisted",
     "target_length_mismatch",
     "target_hash_mismatch"

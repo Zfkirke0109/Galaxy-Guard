@@ -1,0 +1,27 @@
+[package]
+name = "tuf-bridge"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+description = "JNI bridge from the Android app to the tough TUF client (issue 03 spike)"
+
+[lib]
+name = "tuf_bridge"
+crate-type = ["cdylib"]
+
+[dependencies]
+# tough 0.24.0 has no default features; leaving out `http` keeps every download in the app's own fetcher.
+tough = "=0.24.0"
+jni = "=0.22.4"
+futures = "0.3"
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt"] }
+url = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "AndroidThreatScanner"
-include(":app", ":engine")
+include(":app", ":engine", ":update")

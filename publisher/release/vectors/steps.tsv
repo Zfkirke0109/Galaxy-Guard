@@ -1,0 +1,17 @@
+vector	step	repository	target	expect	sha256
+valid	1	step-1	catalog.json	accept	f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311
+update_after_restart	1	step-1	catalog.json	accept	f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311
+update_after_restart	2	step-2	catalog.json	accept	a17d970ce2e115f190cb11c4752750380651c3a00231d908b83b6f20a7f0302a
+targets_wrong_role	1	step-1	catalog.json	reject	-
+timestamp_expired	1	step-1	catalog.json	reject	-
+timestamp_rollback	1	step-1	catalog.json	accept	f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311
+timestamp_rollback	2	step-2	catalog.json	reject	-
+snapshot_targets_mix_and_match	1	step-1	catalog.json	reject	-
+root_rotation	1	step-1	catalog.json	accept	f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311
+root_rotation_old_threshold	1	step-1	catalog.json	reject	-
+root_rotation_new_threshold	1	step-1	catalog.json	reject	-
+root_rotation_withheld_after_restart	1	step-1	catalog.json	accept	a17d970ce2e115f190cb11c4752750380651c3a00231d908b83b6f20a7f0302a
+root_rotation_withheld_after_restart	2	step-2	catalog.json	reject	-
+target_unlisted	1	step-1	missing.json	reject	-
+target_length_mismatch	1	step-1	catalog.json	reject	-
+target_hash_mismatch	1	step-1	catalog.json	reject	-

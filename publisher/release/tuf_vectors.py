@@ -52,7 +52,8 @@ def _signer(name: str) -> CryptoSigner:
     return CryptoSigner(Ed25519PrivateKey.from_private_bytes(seed))
 
 
-KEYS = {name: _signer(name) for name in ("root-1", "root-2", "root-3", "targets", "snapshot", "timestamp")}
+KEYS = {name: _signer(name) for name in (
+    "root-1", "root-2", "root-3", "targets", "snapshot", "timestamp", "timestamp-2")}
 
 
 def _signed(metadata: Metadata, *signers: str) -> bytes:
@@ -61,18 +62,19 @@ def _signed(metadata: Metadata, *signers: str) -> bytes:
     return metadata.to_bytes(SERIALIZER)
 
 
-def root(version: int, root_key: str, *signers: str) -> bytes:
-    """Root with one root key (threshold 1) and fixed top-level role keys, signed by the named keys."""
+def root(version: int, root_key: str, *signers: str, timestamp_key: str = "timestamp") -> bytes:
+    """Root with one key per role (threshold 1), signed by the named keys."""
     body = Root(version=version, expires=VALID_UNTIL, consistent_snapshot=True)
     body.add_key(KEYS[root_key].public_key, Root.type)
-    for role in (Targets.type, Snapshot.type, Timestamp.type):
-        body.add_key(KEYS[role].public_key, role)
+    body.add_key(KEYS["targets"].public_key, Targets.type)
+    body.add_key(KEYS["snapshot"].public_key, Snapshot.type)
+    body.add_key(KEYS[timestamp_key].public_key, Timestamp.type)
     return _signed(Metadata(body), *signers)
 
 
 def repository(payload: bytes, *, version: int = 1, roots: dict[int, bytes] | None = None,
                timestamp_expires: datetime = VALID_UNTIL, targets_signer: str = "targets",
-               served_target: bytes | None = None) -> dict[str, bytes]:
+               timestamp_signer: str = "timestamp", served_target: bytes | None = None) -> dict[str, bytes]:
     """One consistent-snapshot repository state, as file path -> bytes."""
     targets = Targets(version=version, expires=VALID_UNTIL)
     targets.targets[TARGET] = TargetFile.from_data(TARGET, payload, ["sha256"])
@@ -81,7 +83,7 @@ def repository(payload: bytes, *, version: int = 1, roots: dict[int, bytes] | No
         "targets.json": MetaFile(version=version, length=len(targets_bytes),
                                  hashes={"sha256": sha256(targets_bytes)})})), "snapshot")
     timestamp_bytes = _signed(Metadata(Timestamp(version=version, expires=timestamp_expires, snapshot_meta=MetaFile(
-        version=version, length=len(snapshot_bytes), hashes={"sha256": sha256(snapshot_bytes)}))), "timestamp")
+        version=version, length=len(snapshot_bytes), hashes={"sha256": sha256(snapshot_bytes)}))), timestamp_signer)
     files = {f"metadata/{number}.root.json": data for number, data in (roots or {1: ROOT_1}).items()}
     files["metadata/timestamp.json"] = timestamp_bytes
     files[f"metadata/{version}.snapshot.json"] = snapshot_bytes
@@ -145,6 +147,12 @@ def vectors():
     yield "root_rotation_new_threshold", "Root 2 is signed only by the old root key.", [
         reject(repository(PAYLOAD_1, roots={1: ROOT_1, 2: root(2, "root-2", "root-1")}),
                "Root 2 lacks a signature from its own root key.")]
+    rotated = root(2, "root-2", "root-1", "root-2", timestamp_key="timestamp-2")
+    yield ("root_rotation_withheld_after_restart", "Root 2 replaces the timestamp key. After a restart the "
+           "repository withholds 2.root.json and serves a newer timestamp signed with the replaced key.", [
+        accept(repository(PAYLOAD_2, version=2, roots={1: ROOT_1, 2: rotated}, timestamp_signer="timestamp-2"),
+               PAYLOAD_2, "Rotation to root 2 and its new timestamp key."),
+        reject(repository(PAYLOAD_1, version=3), "The persisted root 2 no longer trusts the replaced timestamp key.")])
     yield "target_unlisted", "The client asks for a target that targets.json does not list.", [
         reject(repository(PAYLOAD_1), "missing.json is not a listed target.", target="missing.json")]
     yield "target_length_mismatch", "The served target is one byte longer than its listing.", [
@@ -182,6 +190,13 @@ def generate(out: Path) -> None:
             (base / "vector.json").write_bytes(_json({
                 "schema": SCHEMA, "name": name, "description": description,
                 "trusted_root": "trusted_root.json", "base_url": BASE_URL, "steps": listed}))
+        # The same steps as one flat table, for clients that read no JSON (the JVM bridge test).
+        rows = ["vector\tstep\trepository\ttarget\texpect\tsha256"]
+        for name in names:
+            spec = json.loads((stage / name / "vector.json").read_text(encoding="utf-8"))
+            rows += [f"{name}\t{n}\t{step['repository']}\t{step['target']}\t{step['expect']}\t{step['sha256'] or '-'}"
+                     for n, step in enumerate(spec["steps"], 1)]
+        (stage / "steps.tsv").write_bytes(("\n".join(rows) + "\n").encode("ascii"))
         (stage / "index.json").write_bytes(_json({
             "schema": SCHEMA, "vectors": names,
             "keys": "Test-only Ed25519 keys from fixed public seeds in publisher/release/tuf_vectors.py."}))

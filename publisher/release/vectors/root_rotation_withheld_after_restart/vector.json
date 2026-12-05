@@ -1,0 +1,23 @@
+{
+  "base_url": "https://vectors.invalid/",
+  "description": "Root 2 replaces the timestamp key. After a restart the repository withholds 2.root.json and serves a newer timestamp signed with the replaced key.",
+  "name": "root_rotation_withheld_after_restart",
+  "schema": 1,
+  "steps": [
+    {
+      "expect": "accept",
+      "repository": "step-1",
+      "sha256": "a17d970ce2e115f190cb11c4752750380651c3a00231d908b83b6f20a7f0302a",
+      "target": "catalog.json",
+      "why": "Rotation to root 2 and its new timestamp key."
+    },
+    {
+      "expect": "reject",
+      "repository": "step-2",
+      "sha256": null,
+      "target": "catalog.json",
+      "why": "The persisted root 2 no longer trusts the replaced timestamp key."
+    }
+  ],
+  "trusted_root": "trusted_root.json"
+}

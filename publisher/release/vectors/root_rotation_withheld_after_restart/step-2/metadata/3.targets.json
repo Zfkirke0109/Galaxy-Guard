@@ -1,0 +1,22 @@
+{
+ "signatures": [
+  {
+   "keyid": "ba726ecea6b866b64bf6b89bde5f0a861d2c1beadefe8351e4ebd8251b9afd5a",
+   "sig": "5345a5fcebde3c211bf22718320f8e8b2a9f1a4451fb7aeedb3f982694ec5bf4c26867db32002756f4b5a62f831a0a23eb41357eeb3146426601026000026203"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "expires": "2099-12-31T00:00:00Z",
+  "spec_version": "1.0.31",
+  "targets": {
+   "catalog.json": {
+    "hashes": {
+     "sha256": "f9ae7347671e5288994cb0f50315410727b7c0e68a1e29bce6e489cf841cc311"
+    },
+    "length": 50
+   }
+  },
+  "version": 3
+ }
+}

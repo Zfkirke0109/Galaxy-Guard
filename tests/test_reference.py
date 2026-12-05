@@ -521,7 +521,7 @@ class ProjectTests(unittest.TestCase):
         # ScanControllerTest runs on the JVM and DocumentScanTest must at least compile on every push.
         workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
         gradle = next(line for line in workflow.splitlines() if "gradlew" in line)
-        for task in (":engine:check", ":app:testDebugUnitTest", ":app:assembleDebug",
+        for task in (":engine:check", ":update:test", ":app:testDebugUnitTest", ":app:assembleDebug",
                      ":app:assembleDebugAndroidTest", ":app:lintDebug"):
             self.assertIn(task + " ", gradle + " ", task)
 
