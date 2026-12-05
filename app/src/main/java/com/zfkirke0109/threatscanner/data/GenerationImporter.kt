@@ -12,25 +12,22 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
-/** One source's records for a generation: its canonical list of lowercase SHA-256 digests, one per line. */
-class SourceSnapshot(
-    val id: String,
-    val revision: String,
-    val sourceDate: String,
-    val count: Int,
-    val canonicalSha256: String,
-    val records: () -> InputStream,
-)
+/** One source in a generation: its catalog entry and its canonical list of lowercase SHA-256 digests, one per line. */
+class SourceSnapshot(val source: SourceRevision, val records: () -> InputStream)
 
 /** A reviewer's withdrawal of one digest from one source, as the publisher records it. */
 data class Withdrawal(val source: String, val sha256: String, val reason: String, val reviewer: String, val time: String)
 
-/** A generation as authenticated metadata describes it; [digest] identifies that metadata. */
+/**
+ * A generation as authenticated metadata describes it; [digest] identifies that metadata. [dataAsOf] is when the
+ * publisher last confirmed the data current, never earlier than any source's date.
+ */
 class GenerationSnapshot(
     val generation: Long,
     val digest: String,
     val schema: Int,
     val minReader: Int,
+    val dataAsOf: String,
     val sources: List<SourceSnapshot>,
     val withdrawals: List<Withdrawal> = emptyList(),
 )
@@ -41,6 +38,9 @@ enum class RejectReason {
 
     /** A source lists a digest that the same generation withdraws from it. */
     WITHDRAWN_LISTED,
+
+    /** catalog.json is not a catalog this reader can parse. */
+    INVALID_CATALOG,
 }
 
 /** Conditions that may clear: the same content can be retried later. */
@@ -91,21 +91,28 @@ class GenerationImporter(
                 }
             }
         }
-        val needed = RESERVE_BYTES + snapshot.sources.sumOf { it.count.toLong() } * BYTES_PER_RECORD
+        val needed = RESERVE_BYTES + snapshot.sources.sumOf { it.source.count.toLong() } * BYTES_PER_RECORD
         if (usableSpace() < needed) return ImportResult.Deferred(DeferReason.LOW_SPACE)
 
         db.execSQL(
-            "INSERT INTO generation(id, digest, data_schema, min_reader) VALUES (?, ?, ?, ?)",
-            arrayOf<Any>(generation, snapshot.digest, snapshot.schema, snapshot.minReader),
+            "INSERT INTO generation(id, digest, data_schema, min_reader, data_as_of) VALUES (?, ?, ?, ?, ?)",
+            arrayOf<Any>(generation, snapshot.digest, snapshot.schema, snapshot.minReader, snapshot.dataAsOf),
         )
         db.compileStatement("INSERT INTO artifact_evidence(generation, sha256, source_id) VALUES (?, ?, ?)").use { insert ->
-            for (source in snapshot.sources) {
+            for (snapshotSource in snapshot.sources) {
+                val source = snapshotSource.source
                 db.execSQL(
-                    "INSERT INTO source_revision(generation, source_id, revision, source_date, record_count) VALUES (?, ?, ?, ?, ?)",
-                    arrayOf<Any>(generation, source.id, source.revision, source.sourceDate, source.count),
+                    "INSERT INTO source_revision(generation, source_id, revision, source_date, record_count, " +
+                        "canonical_sha256, input_sha256, license, attribution, upstream, transformation, scope, " +
+                        "independence_group) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any>(
+                        generation, source.id, source.revision, source.sourceDate, source.count, source.canonicalSha256,
+                        source.inputSha256, source.license, source.attribution, source.upstream, source.transformation,
+                        source.scope, source.independenceGroup,
+                    ),
                 )
                 val withdrawn = snapshot.withdrawals.filter { it.source == source.id }.mapTo(HashSet()) { it.sha256 }
-                CanonicalRecords(source.records()).use { records ->
+                CanonicalRecords(snapshotSource.records()).use { records ->
                     while (true) {
                         val sha256 = records.next() ?: break
                         if (records.count > source.count) throw Refused(RejectReason.COUNT_MISMATCH)
@@ -195,6 +202,8 @@ class GenerationImporter(
         private val SOURCE_ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
         private val REVISION = Regex("[!-~]{1,128}")
         private val TEXT = Regex("[^\\p{Cntrl}]{1,512}")
+        private val LICENSE = Regex("[A-Za-z0-9.+-]{1,64}")
+        private val HTTPS = Regex("https://[!-~]{1,504}")
         private val UTC_TIME = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
         private const val ACTIVE_SQL =
@@ -203,22 +212,30 @@ class GenerationImporter(
         /** The first problem with the metadata alone, or null. No record is read. */
         private fun check(snapshot: GenerationSnapshot): RejectReason? {
             if (snapshot.schema != DATA_SCHEMA || snapshot.minReader > READER_VERSION) return RejectReason.UNSUPPORTED
-            val sources = snapshot.sources
-            val valid = snapshot.generation >= 1 && HEX64.matches(snapshot.digest) &&
+            val sources = snapshot.sources.map { it.source }
+            // UTC times share one fixed-width form, so they compare as text.
+            val valid = snapshot.generation >= 1 && HEX64.matches(snapshot.digest) && utc(snapshot.dataAsOf) &&
                 sources.size in 1..MAX_SOURCES && sources.map { it.id }.toSet().size == sources.size &&
-                sources.all { source ->
-                    SOURCE_ID.matches(source.id) && REVISION.matches(source.revision) && utc(source.sourceDate) &&
-                        HEX64.matches(source.canonicalSha256) && source.count in 1..MAX_RECORDS
-                }
+                sources.all { source -> valid(source) && source.sourceDate <= snapshot.dataAsOf }
             val ids = sources.mapTo(HashSet()) { it.id }
             val withdrawals = snapshot.withdrawals
             val validWithdrawals = withdrawals.size <= MAX_RECORDS &&
                 withdrawals.mapTo(HashSet()) { it.source to it.sha256 }.size == withdrawals.size &&
                 withdrawals.all { w ->
-                    w.source in ids && HEX64.matches(w.sha256) && TEXT.matches(w.reason) && TEXT.matches(w.reviewer) && utc(w.time)
+                    w.source in ids && HEX64.matches(w.sha256) && text(w.reason) && text(w.reviewer) && utc(w.time)
                 }
             return if (valid && validWithdrawals) null else RejectReason.INVALID_METADATA
         }
+
+        private fun valid(source: SourceRevision): Boolean = with(source) {
+            SOURCE_ID.matches(id) && REVISION.matches(revision) && utc(sourceDate) && count in 1..MAX_RECORDS &&
+                HEX64.matches(canonicalSha256) && HEX64.matches(inputSha256) && LICENSE.matches(license) &&
+                text(attribution) && HTTPS.matches(upstream) && text(transformation) && text(scope) &&
+                SOURCE_ID.matches(independenceGroup)
+        }
+
+        /** 1 to 512 characters, no control characters, not only white space. */
+        private fun text(value: String): Boolean = TEXT.matches(value) && value.isNotBlank()
 
         private fun utc(text: String): Boolean =
             UTC_TIME.matches(text) && try {

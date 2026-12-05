@@ -32,11 +32,16 @@ class GenerationMigrationTest {
 
             val active = present(store.active())
             assertEquals(1L, active.generation)
+            assertEquals("2026-10-20T19:19:33Z", active.dataAsOf)
             val echap = active.sources.single()
             assertEquals("echap", echap.id)
             assertEquals("426156175adc84af7fbdd41486c046f9ecb40436", echap.revision)
             assertEquals("2026-10-20T19:19:33Z", echap.sourceDate)
             assertEquals(3228, echap.count)
+            assertEquals(CANONICAL, echap.canonicalSha256)
+            assertEquals("CC-BY-4.0", echap.license)
+            assertEquals("Julien Voisin and Tek for Échap, and repository contributors", echap.attribution)
+            assertEquals("echap", echap.independenceGroup)
         }
 
         val v1 = v1Rows()
@@ -46,6 +51,9 @@ class GenerationMigrationTest {
             assertEquals(2, db.version)
             assertEquals(v1, strings(db, "SELECT sha256 FROM artifact_evidence WHERE generation = 1 AND source_id = 'echap' ORDER BY sha256"))
             assertEquals(listOf("3228"), strings(db, "SELECT count(*) FROM artifact_evidence"))
+            // Generation 1 is identified by the bundled catalog, the same bytes the feed signs for it.
+            val catalog = File(System.getProperty("user.dir")!!).resolveSibling("seed").resolve("catalog.json")
+            assertEquals(listOf(sha256(catalog.readText())), strings(db, "SELECT digest FROM generation WHERE id = 1"))
         }
     }
 

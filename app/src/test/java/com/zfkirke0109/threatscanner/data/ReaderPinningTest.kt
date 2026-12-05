@@ -89,7 +89,7 @@ class ReaderPinningTest {
         val text = canonical(*hashes)
         val writing = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val slow = SourceSnapshot("alpha", "rev-alpha", Snapshots.DATE, hashes.size, sha256(text)) {
+        val slow = SourceSnapshot(Snapshots.revision("alpha", hashes.size, sha256(text))) {
             pausing(text.toByteArray(), 65 * 1_000, writing, release)
         }
         val worker = Executors.newSingleThreadExecutor()

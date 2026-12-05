@@ -19,6 +19,19 @@ internal object Snapshots {
     /** The canonical form: sorted digests, each followed by a newline. */
     fun canonical(vararg hashes: String) = hashes.sorted().joinToString("") { it + "\n" }
 
+    /** A synthetic source's catalog entry. */
+    fun revision(
+        id: String,
+        count: Int,
+        canonicalSha256: String,
+        revision: String = "rev-$id",
+        sourceDate: String = DATE,
+    ) = SourceRevision(
+        id, revision, sourceDate, count, canonicalSha256, inputSha256 = sha256("input $id"), license = "CC0-1.0",
+        attribution = "Synthetic $id authors", upstream = "https://example.invalid/$id",
+        transformation = "Synthetic test records.", scope = "Synthetic test digests", independenceGroup = id,
+    )
+
     fun source(
         id: String,
         text: String,
@@ -26,7 +39,10 @@ internal object Snapshots {
         canonicalSha256: String = sha256(text),
         revision: String = "rev-$id",
         sourceDate: String = DATE,
-    ) = SourceSnapshot(id, revision, sourceDate, count, canonicalSha256) { ByteArrayInputStream(text.toByteArray()) }
+    ) = SourceSnapshot(revision(id, count, canonicalSha256, revision, sourceDate)) { ByteArrayInputStream(text.toByteArray()) }
+
+    /** The same records under a changed catalog entry. */
+    fun SourceSnapshot.with(change: SourceRevision.() -> SourceRevision) = SourceSnapshot(source.change(), records)
 
     fun generation(
         n: Long,
@@ -35,7 +51,8 @@ internal object Snapshots {
         schema: Int = 1,
         minReader: Int = 1,
         withdrawals: List<Withdrawal> = emptyList(),
-    ) = GenerationSnapshot(n, digest, schema, minReader, sources.toList(), withdrawals)
+        dataAsOf: String = sources.maxOfOrNull { it.source.sourceDate } ?: DATE,
+    ) = GenerationSnapshot(n, digest, schema, minReader, dataAsOf, sources.toList(), withdrawals)
 
     /** Reads one column of a query against a closed or idle database file. */
     fun rows(db: File, sql: String): List<String> =

@@ -88,6 +88,8 @@ class SourceWithdrawalTest {
             "reason" to withdrawal.copy(reason = ""),
             "control character" to withdrawal.copy(reason = "line\nbreak"),
             "reviewer" to withdrawal.copy(reviewer = ""),
+            "blank reviewer" to withdrawal.copy(reviewer = " "),
+            "blank reason" to withdrawal.copy(reason = " "),
             "time" to withdrawal.copy(time = "2026-12-01"),
         )
         EvidenceStore.open(context, file).use { store ->

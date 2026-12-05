@@ -17,8 +17,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets["main"].assets.srcDir(rootProject.file("seed"))
-    // The app imports the canonical list and provenance; the v1 SQLite seed stays a host-tool and test input.
-    androidResources.ignoreAssetsPatterns += "indicators.sqlite"
+    // The app imports generation 1 from catalog.json and the canonical list it names. The v1 SQLite seed stays a
+    // host-tool and test input, and provenance.json a publisher record.
+    androidResources.ignoreAssetsPatterns += listOf("indicators.sqlite", "provenance.json")
     // Instrumented tests read the two harmless project fixtures from the test APK.
     sourceSets["androidTest"].assets.srcDir(rootProject.file("fixtures"))
     // Robolectric JVM tests read the bundled seed through the merged assets and use Android's SQLite.

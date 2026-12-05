@@ -9,11 +9,32 @@ import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** One source's revision inside a generation. All text is source data, never instructions. */
-data class SourceRevision(val id: String, val revision: String, val sourceDate: String, val count: Int)
+/**
+ * One source's revision inside a generation, as the generation's signed catalog describes it: identity, record
+ * count and list digest, the raw input's digest, and what the app must show with any result from it (license,
+ * attribution, upstream link, transformation notice and scope). Sources in one independence group are not
+ * independent corroboration of each other. All text is source data, never instructions.
+ */
+data class SourceRevision(
+    val id: String,
+    val revision: String,
+    val sourceDate: String,
+    val count: Int,
+    val canonicalSha256: String,
+    val inputSha256: String,
+    val license: String,
+    val attribution: String,
+    val upstream: String,
+    val transformation: String,
+    val scope: String,
+    val independenceGroup: String,
+)
 
-/** An activated set of evidence: a monotonically increasing generation number and its sources. */
-data class Generation(val generation: Long, val sources: List<SourceRevision>)
+/**
+ * An activated set of evidence: a monotonically increasing generation number, the time its data was confirmed
+ * current, and its sources.
+ */
+data class Generation(val generation: Long, val dataAsOf: String, val sources: List<SourceRevision>)
 
 /**
  * The app-created evidence database (schema v2). Every row belongs to a generation, and lookups name the
@@ -25,13 +46,24 @@ class EvidenceStore private constructor(val file: File, private val helper: Help
         val rows = helper.readableDatabase.rawQuery(ACTIVE_SQL, null)
         return rows.use { cursor ->
             var generation = 0L
+            var dataAsOf = ""
             val sources = buildList {
                 while (cursor.moveToNext()) {
                     generation = cursor.getLong(0)
-                    add(SourceRevision(cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getInt(4)))
+                    dataAsOf = cursor.getString(1)
+                    add(
+                        SourceRevision(
+                            id = cursor.getString(2), revision = cursor.getString(3), sourceDate = cursor.getString(4),
+                            count = cursor.getInt(5), canonicalSha256 = cursor.getString(6),
+                            inputSha256 = cursor.getString(7), license = cursor.getString(8),
+                            attribution = cursor.getString(9), upstream = cursor.getString(10),
+                            transformation = cursor.getString(11), scope = cursor.getString(12),
+                            independenceGroup = cursor.getString(13),
+                        ),
+                    )
                 }
             }
-            if (sources.isEmpty()) null else Generation(generation, sources)
+            if (sources.isEmpty()) null else Generation(generation, dataAsOf, sources)
         }
     }
 
@@ -112,15 +144,20 @@ class EvidenceStore private constructor(val file: File, private val helper: Help
     }
 
     companion object {
-        /** Schema v1 is the starter's bundled seed format; the app-created store begins at v2. */
+        /**
+         * Schema v1 is the starter's bundled seed format; the app-created store begins at v2. v2 has not shipped
+         * in a release: issue 06 added the catalog's data date and source fields to it in place.
+         */
         const val SCHEMA_VERSION = 2
 
         const val LOOKUP_SQL =
             "SELECT source_id FROM artifact_evidence WHERE generation = ? AND sha256 = ? ORDER BY source_id"
 
         private const val ACTIVE_SQL =
-            "SELECT a.generation, s.source_id, s.revision, s.source_date, s.record_count " +
-                "FROM active a JOIN source_revision s ON s.generation = a.generation WHERE a.id = 1 ORDER BY s.source_id"
+            "SELECT a.generation, g.data_as_of, s.source_id, s.revision, s.source_date, s.record_count, " +
+                "s.canonical_sha256, s.input_sha256, s.license, s.attribution, s.upstream, s.transformation, s.scope, " +
+                "s.independence_group FROM active a JOIN generation g ON g.id = a.generation " +
+                "JOIN source_revision s ON s.generation = a.generation WHERE a.id = 1 ORDER BY s.source_id"
 
         /** Versioned migrations, applied in order inside the open helper's transaction. */
         private val MIGRATIONS: List<Pair<Int, List<String>>> = listOf(
@@ -129,7 +166,8 @@ class EvidenceStore private constructor(val file: File, private val helper: Help
                     id INTEGER PRIMARY KEY CHECK (id >= 1),
                     digest TEXT NOT NULL CHECK (length(digest) = 64 AND digest NOT GLOB '*[^0-9a-f]*'),
                     data_schema INTEGER NOT NULL,
-                    min_reader INTEGER NOT NULL
+                    min_reader INTEGER NOT NULL,
+                    data_as_of TEXT NOT NULL
                 )""",
                 """CREATE TABLE source_revision (
                     generation INTEGER NOT NULL REFERENCES generation(id) ON DELETE CASCADE,
@@ -137,6 +175,14 @@ class EvidenceStore private constructor(val file: File, private val helper: Help
                     revision TEXT NOT NULL,
                     source_date TEXT NOT NULL,
                     record_count INTEGER NOT NULL CHECK (record_count >= 0),
+                    canonical_sha256 TEXT NOT NULL CHECK (length(canonical_sha256) = 64 AND canonical_sha256 NOT GLOB '*[^0-9a-f]*'),
+                    input_sha256 TEXT NOT NULL CHECK (length(input_sha256) = 64 AND input_sha256 NOT GLOB '*[^0-9a-f]*'),
+                    license TEXT NOT NULL,
+                    attribution TEXT NOT NULL,
+                    upstream TEXT NOT NULL,
+                    transformation TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    independence_group TEXT NOT NULL,
                     PRIMARY KEY (generation, source_id)
                 ) WITHOUT ROWID""",
                 """CREATE TABLE artifact_evidence (

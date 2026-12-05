@@ -21,6 +21,7 @@ import com.zfkirke0109.threatscanner.data.Snapshots.generation
 import com.zfkirke0109.threatscanner.data.Snapshots.rows
 import com.zfkirke0109.threatscanner.data.Snapshots.sha256
 import com.zfkirke0109.threatscanner.data.Snapshots.source
+import com.zfkirke0109.threatscanner.data.Snapshots.with
 
 /**
  * A generation activates whole or not at all. Every refusal and every interruption leaves the active
@@ -46,7 +47,8 @@ class GenerationImporterTest {
             assertEquals(ImportResult.Activated(2), GenerationImporter(store).import(generation(2, source("alpha", text))))
             val active = store.active()!!
             assertEquals(2L, active.generation)
-            assertEquals(listOf(SourceRevision("alpha", "rev-alpha", DATE, 2)), active.sources)
+            assertEquals(listOf(Snapshots.revision("alpha", 2, sha256(text))), active.sources)
+            assertEquals(DATE, active.dataAsOf)
             store.pin().use { reader ->
                 assertEquals(listOf("alpha"), reader.lookup(digest(1)))
                 assertEquals(emptyList<String>(), reader.lookup(FIRST_SEED))
@@ -103,7 +105,17 @@ class GenerationImporterTest {
             "canonical digest" to generation(2, source("alpha", text, canonicalSha256 = sha256(text).uppercase())),
             "generation digest" to generation(2, good, digest = "0".repeat(63)),
             "no records" to generation(2, source("alpha", "", count = 0)),
-            "over the record bound" to generation(2, SourceSnapshot("alpha", "rev-alpha", DATE, 200_001, sha256(text), unread)),
+            "over the record bound" to generation(2, SourceSnapshot(Snapshots.revision("alpha", 200_001, sha256(text)), unread)),
+            "input digest" to generation(2, good.with { copy(inputSha256 = "not hex") }),
+            "license" to generation(2, good.with { copy(license = "CC0 1.0") }),
+            "attribution" to generation(2, good.with { copy(attribution = "") }),
+            "blank attribution" to generation(2, good.with { copy(attribution = "  ") }),
+            "upstream link" to generation(2, good.with { copy(upstream = "http://example.invalid/alpha") }),
+            "transformation notice" to generation(2, good.with { copy(transformation = "line\nbreak") }),
+            "scope" to generation(2, good.with { copy(scope = "") }),
+            "independence group" to generation(2, good.with { copy(independenceGroup = "Alpha Group") }),
+            "data date" to generation(2, good, dataAsOf = "2026-11-30"),
+            "data date before a source date" to generation(2, good, dataAsOf = "2026-11-29T23:59:59Z"),
         )
         for ((name, snapshot) in cases) {
             assertRefused(name, ImportResult.Rejected(RejectReason.INVALID_METADATA), snapshot)
@@ -133,7 +145,7 @@ class GenerationImporterTest {
     fun aReadFailureMidwayKeepsTheActiveGeneration() {
         val hashes = (1..500).map(::digest).sorted()
         val text = canonical(*hashes.toTypedArray())
-        val failing = SourceSnapshot("alpha", "rev-alpha", DATE, hashes.size, sha256(text)) {
+        val failing = SourceSnapshot(Snapshots.revision("alpha", hashes.size, sha256(text))) {
             failAfter(text.toByteArray(), 65 * 250, IOException("connection reset"))
         }
         assertRefused("read failure", ImportResult.Deferred(DeferReason.READ_FAILED), generation(2, failing))
@@ -152,7 +164,7 @@ class GenerationImporterTest {
         var walAtCrash = -1L
         EvidenceStore.open(context, file).use { store ->
             walAtStart = wal.length()
-            val dying = SourceSnapshot("alpha", "rev-alpha", DATE, hashes.size, sha256(text)) {
+            val dying = SourceSnapshot(Snapshots.revision("alpha", hashes.size, sha256(text))) {
                 failAfter(text.toByteArray(), 65 * 30_000, Killed()) {
                     // The files on disk at this moment are what a killed process would leave behind.
                     walAtCrash = wal.length()
