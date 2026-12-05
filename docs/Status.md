@@ -4,8 +4,8 @@
 
 - Branch `work/execution` is pushed to `Zfkirke0109/Galaxy-Guard` (public). `main` holds the unmodified handoff snapshot (commit 3e7bed9). The draft pull request into `main` could not be opened from this session: GitHub answered 403 "Resource not accessible by integration". Open it from the branch page, or reconnect GitHub for Claude and install the Claude GitHub App on the repository.
 - Plan: `docs/Execution_Plan.md` (issues 01–14 in dependency order). Baseline: `docs/Implementation_Plan.md`.
-- Done since checkpoint 1: issue 02 parity and instrumented tests (df917bf, a90b65e) and issue 04 (4affe13). See checkpoint 2.
-- Next step: issue 03, the TUF client spike. Start by generating the python-tuf reference vectors in `tools/tuf_vectors/`.
+- Done since checkpoint 2: CI runs the app's JVM tests and builds the instrumented tests (ef64e30). Issue 03, the update trust root, is done on the host: 979a9de, 7e2209f, f0f71ce and 744cfb1, plus the decision record `docs/Update_Client_Decision.md`. See checkpoint 3.
+- Next step: issue 05, the production evidence store. Start with the failing test for 05.1, `GenerationMigrationTest`: the v1 seed becomes schema v2 generation 1 with 3,228 rows and the same canonical digest.
 - Waiting on a device: the fixture test and `DocumentScanTest` (issues 01 and 02). The API 37 emulator cannot boot in this container. On a device with USB debugging and the APKs from checkpoint 2:
   1. `adb install -r app/build/outputs/apk/debug/app-debug.apk` and `adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
   2. `adb shell am instrument -w com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner`.
@@ -18,7 +18,8 @@
 | Stock-device validation | Not started on the physical S26. The API 37 emulator test is in progress (issue 01). The physical device is blocked; see Blockers. |
 | Single-file scan contract | Engine, state machine, app wiring and `tools/scan.py` parity are done. The instrumented tests compile but have not run on a device (issue 02). |
 | Reproducible intelligence candidates | Done (issue 04): source registry, poll record, diff, gates and withdrawals. A live replay matched the seed byte for byte. |
-| Signed production repository and client updater | Pending issues 03 and 05–07. |
+| Update trust | tough 0.24.0 behind `native/tuf-bridge` is selected (issue 03, `docs/Update_Client_Decision.md`). It matches python-tuf on all 16 reference steps, and the upstream conformance suite passes 90 of 119 tests; each of the 29 expected failures has a recorded cause. It is not packaged in the APK, and online activation stays off. |
+| Signed feed and client updater | Pending issues 05–07. |
 | Threat accuracy and public release | Pending independent evidence, issues 12–14. |
 
 ## Checkpoint log
@@ -101,9 +102,63 @@ Gate at 4affe13: `python3 tools/verify.py` passed, with 38 Python tests and 69 J
 - Publication: on 2026-12-04 the maintainer created the public repository `Zfkirke0109/Galaxy-Guard` for this work. Pushing `main` turns on the existing `daily-candidate.yml` schedule (04:23 UTC). That job is read-only and keeps its artifact for 14 days. It can be paused under Actions → Daily indicator candidate → Disable workflow.
 - App name: "Galaxy Guard" is a maintainer decision. "Galaxy" is a Samsung trademark, so check it before using it as a store listing name. The `applicationId` and label are unchanged.
 
+### 2026-12-05 · Issue 03, checkpoint 3
+
+**CI (ef64e30).** `android.yml` also runs `:app:testDebugUnitTest` and `:app:assembleDebugAndroidTest`, so `ScanControllerTest` runs in CI and a broken `DocumentScanTest` build fails it. `test_ci_runs_the_app_unit_tests_and_builds_the_device_tests` failed first, then passed. Locally with JDK 17: 10 `ScanControllerTest` tests, 0 failures; lint 0 errors, 5 warnings; `tools/verify.py` 39 Python tests, 69 Java checks.
+
+**Issue 03: update trust root (done on the host; device runs blocked)**
+
+| Step | Commit | Result |
+|---|---|---|
+| 03.1 vectors | 979a9de | `publisher/release/tuf_vectors.py` generates 12 vectors (14 steps: 5 accept, 9 reject) from deterministic Ed25519 test keys and fixed dates, checked in under `publisher/release/vectors/`; 7e2209f added the thirteenth, `root_rotation_withheld_after_restart` (16 steps: 6 accept, 10 reject). python-tuf 7.0.1 `ngclient` is the reference. `tests/test_tuf_vectors.py` has 4 standard-library tests and 2 that need the hash-locked `publisher/release/requirements.txt`. CI installs that set and makes a skip fail (`TUF_REFERENCE_REQUIRED=1`). |
+| 03.2–03.3 bridge | 7e2209f | `native/tuf-bridge`: tough 0.24.0 without default features and jni 0.22.4, behind one JNI call. Every download goes through the app's Java fetcher. `:update:test` runs every vector through the host library: 16 of 16 steps match python-tuf. `RestartRollbackTest` repeats the three restart vectors with a new JVM per step. Testing found three things the bridge must add (persisted-root anchor, canonical names, the transport flag); see the decision record. |
+| 03.4 Android | f0f71ce | NDK 28.2.13676358 for API 28. arm64-v8a and x86_64 are 16 KiB-aligned (four LOAD segments at 0x4000), need only `libdl.so` and `libc.so`, and carry a SONAME (`build.rs`). Added `tools/check_elf_alignment.py` and `ElfAlignmentTests`. With `opt-level = "z"`, arm64 is 2,755,624 bytes against 4,485,792 at opt-level 3. Two arm64 builds from separate target directories were byte-identical. |
+| 03.6 conformance | 744cfb1 | The upstream suite the baseline names: [tuf-conformance](https://github.com/theupdateframework/tuf-conformance) at `bb7eb05`, through `ConformanceClient`. 119 tests: 90 passed, 29 strict expected failures with their causes in `update/conformance/tuf-bridge-client.xfails` and the decision record. `refreshAndFetch` now takes a list of target names checked against one refresh; `severalTargetsShareOneRefresh` and `anEmptyTargetListOnlyRefreshes` failed first (compile errors against the old API), then passed. CI runs the upstream action, pinned by commit. |
+| 03.5 decision | this checkpoint's commit | `docs/Update_Client_Decision.md`: library, version, licenses, features exercised, results, constraints for the feed, ABIs, sizes, memory, rejected alternatives, open items. |
+
+Gate at 744cfb1 (JDK 21 unless noted):
+- `python3 tools/verify.py`: 49 Python tests (1 skipped without python-tuf), 69 Java engine checks in 9 tests.
+- `TUF_REFERENCE_REQUIRED=1 python -m unittest tests.test_tuf_vectors` in a venv from `publisher/release/requirements.txt`: 6 tests passed.
+- `cargo test --locked` in `native/tuf-bridge`: 2 passed.
+- `./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient` passed:
+  - `:update:test` ran 11 tests: `TufBridgeVectorTest` 8, `RestartRollbackTest` 1, `ConformanceClientTest` 2. `ScanControllerTest` ran 10. No failures.
+  - Lint: 0 errors, 5 warnings, the same as before.
+- tuf-conformance: 90 passed, 29 xfailed, 23.5 s.
+- `cargo-audit` 0.23.0, RustSec database commit 7720381b (2026-12-05): no advisories for the 143 crates in `Cargo.lock`.
+
+APK checksums:
+- Debug APK from a clean build (`:app:assembleDebug --rerun-tasks`): SHA-256 `25cde1e70e7c1a2e7be77838928fca942bbf3cb3bd0d15a30a08e1d4ec454af1`. A clean build of a90b65e in a separate worktree gave the same hash, with all 91 entries equal; app and engine sources have not changed since.
+- The `327e8aa9…` recorded at a90b65e, and `46d51a55…` from this checkpoint's incremental gate, came from incremental builds. In this gate the dex tasks were up to date from an earlier JDK 17 build while the APK was repackaged under JDK 21. Checksums from now on come from clean builds.
+- Test APK: `fa7b7765f37b290a6181839e2aee85ed03f4e6c2c14d151c550d52d55f59022f`, unchanged.
+
+Commands:
+```bash
+# Android libraries (rustup target add aarch64-linux-android x86_64-linux-android first)
+NDK=$ANDROID_HOME/ndk/28.2.13676358; TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+for t in aarch64 x86_64; do T=$t-linux-android; U=$(echo $T | tr 'a-z-' 'A-Z_'); L=$(echo $T | tr '-' '_'); export CC_$L=$TC/${T}28-clang CXX_$L=$TC/${T}28-clang++ AR_$L=$TC/llvm-ar CARGO_TARGET_${U}_LINKER=$TC/${T}28-clang; done
+(cd native/tuf-bridge && cargo build --release --locked --target aarch64-linux-android --target x86_64-linux-android)
+python3 tools/check_elf_alignment.py native/tuf-bridge/target/{aarch64,x86_64}-linux-android/release/libtuf_bridge.so
+
+# Upstream conformance suite (faketime must be installed)
+git clone https://github.com/theupdateframework/tuf-conformance && git -C tuf-conformance checkout bb7eb058854f3086f9ea06e0c80a716147641093
+python3 -m venv conformance-venv && conformance-venv/bin/pip install "securesystemslib[crypto]==1.6.0" tuf==7.0.1 pytest==9.2.0 pytest-json-report==1.5.0
+./gradlew :update:conformanceClient
+(cd tuf-conformance && ../conformance-venv/bin/pytest tuf_conformance --entrypoint "$REPO/update/build/conformance/tuf-bridge-client")
+```
+Here `$REPO` is the absolute path of this checkout, with the clone and venv beside it. At 744cfb1 the arm64 library was 2,762,952 bytes (`86538a27…`), x86_64 3,270,440 bytes (`cb5cba21…`). Both passed the alignment check, and a second arm64 build matched.
+
+**Decisions**
+- tough 0.24.0 through the bridge is the trust implementation for issue 06. Online activation stays off until issue 06's round trip passes and the bridge has run on API 28 and 37.
+- The bridge is built with `opt-level = "z"`. It verifies a few signatures and hashes one catalog per update, so the 39% smaller library wins.
+- One call returns several targets from one refresh, because issue 06 needs a catalog and its record files from one trusted state.
+- Feed rules for issue 06, from the conformance results: Ed25519 keys, a sha256 for every target, flat target names, no delegations, strictly increasing timestamp versions.
+- Packaging the library, and adding the cross-build and alignment check to CI, move to issue 06, where the library is first packaged.
+- Reporting tough's nested-name URL and equal-version timestamp behavior upstream is a maintainer decision (public posting).
+
 **Blockers**
-- Physical Galaxy S26 Ultra (Android 17): the DroidBridge connector returns HTTP 503 and no Remote Control computer is attached. Physical-device results remain open for issues 01, 02 and 13.
+- Physical Galaxy S26 Ultra (Android 17): the DroidBridge connector returns HTTP 503 (retried on 2026-12-05 at about 00:47 UTC, still 503) and no Remote Control computer is attached. Physical-device results remain open for issues 01, 02 and 13.
 - API 37 emulator: under software emulation without KVM, the system_server watchdog kills the boot. Both debugger-hold attempts failed (checkpoint 2). A runner with KVM, or the physical device, removes this blocker.
 - Pull request: GitHub refused to create it from this session (403 "Resource not accessible by integration"). Pushing works. See the resume point.
 - `api.github.com` is blocked in this container, so `publisher/build_feed.py --latest` and `--revision` cannot run here, and GitHub Actions results cannot be read. GitHub Actions can run the publisher, and the pinned CSV can be replayed locally.
+- Bridge runs on API 28 and API 37 (issue 03 acceptance) are part of the device and emulator blockers above.
 - Maven Central intermittently answers HTTP 429. Builds here use a retry wrapper with `--max-workers=1`.

@@ -1,0 +1,175 @@
+# Update client decision (issue 03)
+
+**Decision.** The update trust implementation for the local signed-feed work in issue 06 is [tough](https://github.com/awslabs/tough) 0.24.0, behind the one-call JNI bridge in `native/tuf-bridge`. **Online activation stays off.** The app still reads only the bundled seed. The bridge is not packaged in the APK, and nothing in the app calls it. Activation needs issue 06's signed round trip on Android SQLite and bridge runs on API 28 and API 37, which could not run here (see [Open items](#open-items)).
+
+Branch `work/execution`. Every number below was produced on this branch; the commit is given where it matters. Anything not measured is marked *not evaluated*.
+
+| | |
+|---|---|
+| Library | `tough = "=0.24.0"`, default features off (no `http`), MIT OR Apache-2.0 |
+| Binding | `jni = "=0.22.4"` (MIT OR Apache-2.0), Rust 1.97.0, edition 2024, `cdylib` `libtuf_bridge.so` |
+| Java API | `TufBridge.refreshAndFetch(shippedRoot, datastoreDir, metadataBaseUrl, targetsBaseUrl, String[] targetNames, maxTargetBytes, Fetcher)` → `byte[][]` |
+| Reference vectors | 13 vectors, 16 steps (6 accept, 10 reject): the bridge matches python-tuf 7.0.1 on all 16, including after a restart in a new JVM |
+| Upstream suite | [tuf-conformance](https://github.com/theupdateframework/tuf-conformance) at `bb7eb05`: 119 tests, 90 pass, 29 expected failures, each explained below |
+| Android | arm64-v8a 2,762,952 bytes, x86_64 3,270,440 bytes; 16 KiB-aligned; reproducible |
+| Advisories | `cargo-audit` 0.23.0: none for the 143 crates in `Cargo.lock` |
+
+## Evidence
+
+### Reference vectors (03.1–03.3)
+
+`publisher/release/tuf_vectors.py` generates a disposable repository with deterministic Ed25519 test keys and fixed dates. python-tuf's `ngclient.Updater` is the reference (`tests/test_tuf_vectors.py`, run in CI from the hash-locked `publisher/release/requirements.txt`). The bridge runs the same steps in `update/src/test` (`./gradlew :update:test`).
+
+| Vector | Steps | python-tuf and bridge |
+|---|---|---|
+| `valid` | 1 | accept |
+| `update_after_restart` | 2 | accept, accept (every role moves to version 2 after a restart) |
+| `targets_wrong_role` | 1 | reject: targets signed by the snapshot key |
+| `timestamp_expired` | 1 | reject |
+| `timestamp_rollback` | 2 | accept, then reject version 1 after trusting version 2 |
+| `snapshot_targets_mix_and_match` | 1 | reject: snapshot lists targets 2, file holds targets 1 |
+| `root_rotation` | 1 | accept: root 1 → 2 → 3, each signed by old and new keys |
+| `root_rotation_old_threshold` | 1 | reject: root 2 signed only by its own new key |
+| `root_rotation_new_threshold` | 1 | reject: root 2 signed only by the old key |
+| `root_rotation_withheld_after_restart` | 2 | accept, then reject: after a restart the repository withholds `2.root.json` and signs a newer timestamp with the replaced key |
+| `target_unlisted` | 1 | reject (`not_listed`) |
+| `target_length_mismatch` | 1 | reject: one byte longer than listed |
+| `target_hash_mismatch` | 1 | reject: listed length, different bytes |
+
+Every bridge rejection reports `rejected`, apart from `not_listed` for the unlisted target. `RestartRollbackTest` runs the three restart vectors with one JVM per step, sharing only the datastore directory. The host library was rebuilt at `opt-level = "z"` (f0f71ce) and with the list API (744cfb1), and all of these still pass.
+
+### Upstream conformance suite (03.6)
+
+`ConformanceClient` implements the suite's [client CLI](https://github.com/theupdateframework/tuf-conformance/blob/main/CLIENT-CLI.md) on `TufBridge`, so the suite drives the same JNI path the app will use. The bridge datastore lives in `METADATA_DIR/.bridge`, and its role files are mirrored for the suite after every call. The fetcher maps the bridge's fixed https URLs onto the suite's local server.
+
+```
+./gradlew :update:conformanceClient
+pytest <suite>/tuf_conformance --entrypoint update/build/conformance/tuf-bridge-client
+```
+
+Run locally at 744cfb1 with suite commit `bb7eb058854f3086f9ea06e0c80a716147641093` (2026-11-30), its pinned Python dependencies (tuf 7.0.1, securesystemslib 1.6.0, pytest 9.2.0) on Python 3.13.18, faketime 0.9.10 and OpenJDK 21.0.13.1: **119 tests, 90 passed, 29 xfailed, 23.5 s**. CI runs the upstream action at the same commit. `update/conformance/tuf-bridge-client.xfails` lists the 29 exact test names. The suite treats them as strict, so a listed test that starts passing fails the run.
+
+| File | Passed | Expected failures |
+|---|---|---|
+| `test_basic.py` | 22 | 2 |
+| `test_expiration.py` | 6 | 0 |
+| `test_file_download.py` | 6 | 3 |
+| `test_keys.py` | 8 | 6 |
+| `test_quoting_issues.py` | 4 | 0 |
+| `test_repository_simulator.py` | 3 | 0 |
+| `test_rollback.py` | 9 | 0 |
+| `test_static_repositories.py` | 1 | 1 |
+| `test_updater_delegation_graphs.py` | 6 | 17 |
+| `test_updater_key_rotations.py` | 25 | 0 |
+
+The expected failures, by cause. Each cause was read in tough's source (`~/.cargo/registry/src/*/tough-0.24.0`):
+
+| Tests | Cause in tough 0.24.0 | Consequence for this app |
+|---|---|---|
+| 6 `test_*keytype_and_scheme` (rsassa-pss-sha384/512, ecdsa-sha2-nistp384, ml-dsa-44/65/87) | Key types and schemes it cannot parse; a root that lists such a key fails to parse as a whole | Roles use Ed25519. A new key type, post-quantum included, needs a client release that parses it before any root lists it. |
+| `test_download_with_hash_algorithms[hashes1]` | Every target must carry `sha256`; targets metadata without it fails to parse | The publisher lists sha256 for every target |
+| `test_client_downloads_expected_file_in_sub_dir`, `test_static_repository[tuf-on-ci-0.11]` | With consistent snapshots it requests `HASH.dir/file` instead of `dir/HASH.file` (`cache.rs`, `target_digest_and_filename`) | Target names stay flat (no `/`). A nested name fails closed (`rejected`). |
+| 7 `test_graph_traversal`, 9 `test_targetfile_search` | Loads every delegated role during the refresh. `Targets::validate` rejects the whole repository when any delegated role lists a target outside its delegated paths ("Invalid file permissions"). | No delegations in v1. With delegations, one delegate's mistake would stop every client's refresh. |
+| `test_delegation_not_in_snapshot` | Downloads snapshot and targets again when the timestamp is unchanged. The target is still refused and the delegated role never trusted; only the request log differs. | Every refresh downloads snapshot and targets, so keep them small |
+| `test_timestamp_content_changes` | Accepts and keeps a correctly signed timestamp whose version equals the trusted one but whose content differs. python-tuf keeps the trusted timestamp. | The publisher never re-signs a timestamp version with different content. If a bad timestamp is published, recover by publishing a snapshot version above the one it names. |
+| `test_metadata_bytes_match` | Stores metadata re-serialized (`serde_json::to_vec`), not as served | None: signatures are checked over canonical JSON |
+| `test_artifact_cache` | This client does not cache targets; the specification does not require it | Each update downloads the catalog again |
+
+In 28 of the 29 cases tough refuses something, lacks an optional feature, or makes different requests. `test_timestamp_content_changes` is the exception: tough keeps validly signed metadata that the suite expects it to ignore. Exploiting it needs the timestamp key.
+
+### Specification features exercised
+
+| Feature | Evidence |
+|---|---|
+| Signature thresholds and role keys | `targets_wrong_role`, root threshold vectors, `test_keys.py` (thresholds, duplicate keys and key IDs, invalid signatures) |
+| Sequential root rotation, old and new thresholds | Rotation vectors, `test_updater_key_rotations.py` (25 passed) |
+| Freshness | `timestamp_expired`, `test_expiration.py` (6 passed); `test_faketime` passed, so the suite's time shifting reaches the JVM and the library |
+| Rollback, including after restart | `timestamp_rollback`, `test_rollback.py` (9 passed), `RestartRollbackTest` |
+| Snapshot/targets consistency | `snapshot_targets_mix_and_match` |
+| Target length and hash | Length and hash mismatch vectors |
+| Consistent snapshots | All vectors; suite default. Flat names only (above). |
+| Delegations | 6 of 23 delegation tests pass: basic, single-level, two-level, a cyclic graph, two roles delegating to a third with different paths, and a cached role checked against its current delegator. The other 17 are the loading and validation differences above. Not used in v1. |
+| Persistent trusted metadata | Datastore under the app's directory; persisted-root anchor (below) |
+| Clock rollback | tough refuses a refresh when the clock reads earlier than its stored `latest_known_time.json` |
+
+## What the bridge adds to tough
+
+These are integration requirements found while testing; each has a test.
+
+1. **Persisted-root anchor.** tough always starts verification from the root it is given. It persists newer roots, but does not use them on its own. Without the bridge's `anchor()`, step 2 of `root_rotation_withheld_after_restart` was accepted (checked during 03.3 by deleting the persisted `root.json`). The bridge starts from the persisted root when its version is newer than the shipped one (`anchor_prefers_a_newer_persisted_root`, `RestartRollbackTest`).
+2. **Canonical target names.** `TargetName::new("../catalog.json")` resolves to `catalog.json`. The bridge refuses any name whose resolved form differs, or that starts with `/`, before any download (`badArgumentsFailBeforeAnyDownload`).
+3. **Failure kinds.** tough reports a target longer than its listing as a transport error. The bridge reports `transport` only when the app's fetcher threw or returned more than its cap; verification failures are `rejected` (`rejectedStepsFailVerificationNotTheHarness`).
+4. **Bounds.** Metadata limits of root 256 KiB, timestamp 64 KiB, snapshot 1 MiB, targets 4 MiB and 32 root updates. The caller's per-target cap is checked against the trusted listing before any target is downloaded (`aTargetOverTheCallersCapIsNotDownloaded`). A fetcher reply over its cap fails (`anOversizedResponseIsRefused`).
+5. **Network stays in the app.** tough's `http` feature is off, and every download goes through the Java `Fetcher`, so host policy, redirects, timeouts and caps are the app's. Base URLs must be https.
+6. **One trusted state for several targets.** One call refreshes once and returns each requested target, and an empty list only refreshes (`severalTargetsShareOneRefresh`, `anEmptyTargetListOnlyRefreshes`). Issue 06 reads a catalog and its record files this way.
+
+## Android builds (03.4)
+
+Built with NDK 28.2.13676358 for API 28 (the app's minSdk). Results at 744cfb1:
+
+| ABI | Bytes | gzip -9 | sha256 | LOAD alignment | NEEDED | SONAME |
+|---|---|---|---|---|---|---|
+| arm64-v8a | 2,762,952 | 1,348,164 | `86538a27e0147f61d1bd366a6a32ada81d424ee62936fbc353171bb7bc7acee5` | 4 × 0x4000 | libdl.so, libc.so | libtuf_bridge.so |
+| x86_64 | 3,270,440 | 1,477,658 | `cb5cba21498b1d17cae1dc1ffa894c31edf3886d304d933cf943793c2d231a38` | 4 × 0x4000 | libdl.so, libc.so | libtuf_bridge.so |
+
+- **Alignment.** `tools/check_elf_alignment.py` reads the program headers directly, and `llvm-readelf -lW` agrees with it.
+- **SONAME.** `build.rs` sets it; rustc leaves it unset for a `cdylib`.
+- **Reproducibility.** A second arm64 build in a separate target directory produced the same sha256, and so did the two at f0f71ce.
+- **Size.** The release profile uses `opt-level = "z"`. At opt-level 3 the 03.4 source built to 4,485,792 bytes for arm64 and 5,122,576 for x86_64. A day's work is a few signature checks and one hash, so the smaller library wins.
+- **Linked code.** Most of the size is aws-lc, which tough links unconditionally through `aws-lc-rs` and `rustls`, even without its `http` feature. `ring` is not linked.
+- **APK impact** once packaged, and per-ABI delivery: *not evaluated* until issue 06 packages the library.
+- **32-bit ABIs** (armeabi-v7a, x86): *not built*. A device on those ABIs would have no update path and would keep the bundled seed. This is an issue 13/14 decision.
+
+The cross-build commands are in `docs/Status.md` under checkpoint 3.
+
+## Memory
+
+On the host (x86_64 Linux, OpenJDK 21.0.13.1), this is the peak resident memory of one JVM per run, median of 7 (`os.wait4` rusage):
+
+| Run | Peak RSS |
+|---|---|
+| Load the library only | 44.4 MiB |
+| Full refresh and fetch, `valid` step 1 | 46.6 MiB |
+| Full refresh and fetch, `root_rotation` step 1 | 46.6 MiB |
+
+The refresh and fetch adds about 2.2 MiB for the vector repository, whose files are a few KiB. The worst case is bounded by the metadata limits above plus the requested targets, which are held in memory. **On a device: not evaluated** (no emulator or device here).
+
+## Licenses
+
+The Android build links 90 crates (`cargo tree --target aarch64-linux-android -e normal,no-proc-macro`):
+
+| License expression | Crates |
+|---|---|
+| MIT OR Apache-2.0, Apache-2.0 OR MIT, MIT/Apache-2.0 | 50 |
+| Unicode-3.0 (ICU4X crates, via `url` → `idna`) | 15 |
+| MIT | 7 |
+| Unlicense OR MIT, Unlicense/MIT | 7 |
+| ISC (`rustls-webpki`, `untrusted` 0.7.1 and 0.9.0) | 3 |
+| Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (`linux-raw-sys`, `rustix`) | 2 |
+| (MIT OR Apache-2.0) AND Unicode-3.0 | 1 |
+| Zlib OR Apache-2.0 OR MIT (`tinyvec`) | 1 |
+| Apache-2.0 OR ISC OR MIT | 1 |
+| BSD-3-Clause (`subtle`) | 1 |
+| `aws-lc-rs` 1.19.0: ISC AND (Apache-2.0 OR ISC) | 1 |
+| `aws-lc-sys` 0.47.0: ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 1 |
+
+All are permissive, but several require their notices in the distributed app: aws-lc, the BSD-3-Clause and ISC crates, and the Unicode data. Issue 14 must generate the third-party notices from `Cargo.lock` and ship them with the APK.
+
+## Rejected alternatives
+
+| Option | Why not |
+|---|---|
+| python-tuf on the device | Needs a Python runtime on Android. It serves instead as the publisher's tooling and the reference verifier for the vectors. |
+| sigstore-java 2.4.0's embedded TUF client | Ships gRPC, netty-shaded, OAuth/Jetty and protobuf at runtime, with no standalone TUF artifact (Maven Central check in `docs/Execution_Plan.md`). Not evaluated further. |
+| A TUF client written for this app | `CLAUDE.md` requires a maintained, tested trust implementation; a new one would be neither. Not evaluated. |
+| tough's `http` feature (reqwest) | Would move network policy into native code. The app's fetcher keeps it in Java/Kotlin. |
+| go-tuf through gomobile, other clients | Not evaluated |
+
+## Open items
+
+- **API 28 and API 37 runs.** These are blocked: the emulator has no KVM, and no device is connected. The acceptance criterion "repeat after restart and on API 28/37" is met on the host only.
+- **Packaging (issue 06).** Build both ABIs in Gradle, package them, and add the cross-build and `tools/check_elf_alignment.py` to CI.
+- **The app's fetcher (issue 06).** Host policy, no redirects, timeouts and caps.
+- **Clock errors (issues 06/07).** Map tough's backward-clock error to its own kind so the app can show an actionable clock message (it is `rejected` today). A clock that once jumped forward blocks updates until real time catches up, so recovery needs a design.
+- **Feed rules for issue 06.** Ed25519 keys, a sha256 for every target, flat target names, no delegations, strictly increasing timestamp versions.
+- **Upstream reports.** The nested-name URL and the equal-version timestamp behavior could be reported to awslabs/tough. Posting is a maintainer decision.

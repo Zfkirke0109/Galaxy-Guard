@@ -35,6 +35,8 @@ sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
 The expected APK path is `app/build/outputs/apk/debug/app-debug.apk`. The instrumented-test APK is `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. With a device or emulator attached, `./gradlew :app:connectedDebugAndroidTest` installs both and runs `DocumentScanTest`. `.github/workflows/android.yml` contains the equivalent CI build and artifact step. CI builds the instrumented tests but doesn't run them, because it has no device. An executed green build, APK hash and device launch are the verification required for issue 01.
 
+CI also runs the upstream [TUF conformance suite](https://github.com/theupdateframework/tuf-conformance) against the update bridge. `./gradlew :update:conformanceClient` writes the suite's entry point, `update/build/conformance/tuf-bridge-client`, with its expected-failures list beside it. `docs/Update_Client_Decision.md` gives the local command and explains each expected failure. Record APK hashes from clean builds (`--rerun-tasks` or a fresh checkout). An incremental build after switching JDKs can package dex files from the earlier JDK (checkpoint 3 in `docs/Status.md`).
+
 ## Test the stock S26
 
 With owner-authorized ADB already connected, start with read-only inventory and record only the minimum device fields. The starter does not require ADB on an end user's phone.
