@@ -29,7 +29,7 @@ class InventoryTextTest {
         ScanReport.complete(Verdict.REVIEW, digest(n), 10, db, listOf(Evidence("alpha", digest(n), Evidence.EXACT_HASH, "surveillance-associated")))
 
     private fun snapshot(name: String, version: Long, vararg splits: String) = PackageSnapshot(
-        name, version, 1_000, "/data/app/$name/base.apk", splits.map { PackageSnapshot.Split(it, "/data/app/$name/split_$it.apk") },
+        name, version, 1_000, "/data/app/$name/base.apk", splits.map { PackageSnapshot.Split(it, "/data/app/$name/split_$it.apk") }, null,
     )
 
     private fun render(state: InventoryState) = InventoryText.render(context, state)

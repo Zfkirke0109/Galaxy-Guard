@@ -1,13 +1,14 @@
 package com.zfkirke0109.threatscanner.engine.report;
 
+import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * What the platform reported for one installed package at one moment: its version, last update time and the path of
- * its base APK and of every split. Two snapshots that differ in any field describe different installs. Paths are
+ * What the platform reported for one installed package at one moment: its version, last update time, the path of its
+ * base APK and of every split, and its signers. Two snapshots that differ in any field describe different installs. Paths are
  * locations to read, never proof of content; they stay on the device.
  */
 public final class PackageSnapshot {
@@ -17,14 +18,21 @@ public final class PackageSnapshot {
     public final String basePath;
     /** In the platform's order. */
     public final List<Split> splits;
+    /**
+     * The signers the platform verified when it installed the package, as it reports them now, or null when it reported
+     * none. Issue 09.3.
+     */
+    public final SignerIdentity signers;
 
-    public PackageSnapshot(String packageName, long versionCode, long lastUpdateTime, String basePath, List<Split> splits) {
+    public PackageSnapshot(String packageName, long versionCode, long lastUpdateTime, String basePath, List<Split> splits,
+                           SignerIdentity signers) {
         this.packageName = Objects.requireNonNull(packageName, "packageName");
         if (packageName.isEmpty()) throw new IllegalArgumentException("A package has a name");
         this.versionCode = versionCode;
         this.lastUpdateTime = lastUpdateTime;
         this.basePath = Objects.requireNonNull(basePath, "basePath");
         this.splits = List.copyOf(splits);
+        this.signers = signers;
         Set<String> names = new HashSet<>();
         Set<String> paths = new HashSet<>();
         paths.add(basePath);
@@ -60,12 +68,12 @@ public final class PackageSnapshot {
         if (!(other instanceof PackageSnapshot)) return false;
         PackageSnapshot o = (PackageSnapshot) other;
         return packageName.equals(o.packageName) && versionCode == o.versionCode && lastUpdateTime == o.lastUpdateTime
-            && basePath.equals(o.basePath) && splits.equals(o.splits);
+            && basePath.equals(o.basePath) && splits.equals(o.splits) && Objects.equals(signers, o.signers);
     }
 
-    @Override public int hashCode() { return Objects.hash(packageName, versionCode, lastUpdateTime, basePath, splits); }
+    @Override public int hashCode() { return Objects.hash(packageName, versionCode, lastUpdateTime, basePath, splits, signers); }
 
     @Override public String toString() {
-        return packageName + " v" + versionCode + " @" + lastUpdateTime + " [" + basePath + ", " + splits + "]";
+        return packageName + " v" + versionCode + " @" + lastUpdateTime + " [" + basePath + ", " + splits + "] " + signers;
     }
 }

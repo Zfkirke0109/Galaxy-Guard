@@ -4,6 +4,8 @@ import static com.zfkirke0109.threatscanner.engine.Check.equal;
 import static com.zfkirke0109.threatscanner.engine.Check.fails;
 import static com.zfkirke0109.threatscanner.engine.Check.that;
 
+import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity;
+import com.zfkirke0109.threatscanner.engine.identity.SignerSet;
 import com.zfkirke0109.threatscanner.engine.report.Coverage;
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity;
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan;
@@ -35,6 +37,10 @@ public final class PackageScanTest {
     private static final DatabaseIdentity DB =
         new DatabaseIdentity("synthetic", "0123456789abcdef0123", "2026-11-30T12:00:00Z", 1, 2);
     private static final String PACKAGE = "org.example.harmless";
+    // Synthetic certificate digests: one signer, and the same app after it rotated to another key.
+    private static final SignerIdentity SIGNED = SignerIdentity.verified(SignerSet.ofDigests(List.of("a".repeat(64))), List.of());
+    private static final SignerIdentity ROTATED =
+        SignerIdentity.verified(SignerSet.ofDigests(List.of("b".repeat(64))), List.of("a".repeat(64)));
 
     private static final byte[] BASE = bytes("harmless base unit\n");
     private static final byte[] SPLIT = bytes("harmless feature split\n");
@@ -48,7 +54,7 @@ public final class PackageScanTest {
     private static PackageSnapshot snapshot(long version, String basePath, String... splits) {
         List<PackageSnapshot.Split> list = new ArrayList<>();
         for (int i = 0; i < splits.length; i += 2) list.add(new PackageSnapshot.Split(splits[i], splits[i + 1]));
-        return new PackageSnapshot(PACKAGE, version, 1_700_000_000_000L + version, basePath, list);
+        return new PackageSnapshot(PACKAGE, version, 1_700_000_000_000L + version, basePath, list, SIGNED);
     }
 
     /** Answers each snapshot request in turn and keeps answering the last one. Null is a package that is gone. */
@@ -180,7 +186,9 @@ public final class PackageScanTest {
     public static void testAnyRecordedFieldCountsAsAChange() throws Exception {
         PackageSnapshot base = snapshot(1, "/a/base.apk", "feature", "/a/split_feature.apk");
         List<PackageSnapshot> changes = List.of(
-            new PackageSnapshot(PACKAGE, 1, base.lastUpdateTime + 1, "/a/base.apk", base.splits),
+            new PackageSnapshot(PACKAGE, 1, base.lastUpdateTime + 1, "/a/base.apk", base.splits, SIGNED),
+            new PackageSnapshot(PACKAGE, 1, base.lastUpdateTime, "/a/base.apk", base.splits, ROTATED),
+            new PackageSnapshot(PACKAGE, 1, base.lastUpdateTime, "/a/base.apk", base.splits, null),
             snapshot(1, "/b/base.apk", "feature", "/a/split_feature.apk"),
             snapshot(1, "/a/base.apk"),
             snapshot(1, "/a/base.apk", "feature", "/b/split_feature.apk"),
@@ -193,6 +201,28 @@ public final class PackageScanTest {
             equal(Reason.CHANGED, report.reason, "changed twice: " + changed);
         }
         equal(snapshot(1, "/a/base.apk", "feature", "/a/split_feature.apk"), base, "equal snapshots are no change");
+    }
+
+    public static void testTheReportNamesTheSignersOfTheInstallItRead() throws Exception {
+        // Issue 09.3: the signers the platform reports are part of a snapshot, like the version and the paths.
+        Files files = new Files().with("/a/base.apk", BASE);
+        PackageSnapshot signed = new PackageSnapshot(PACKAGE, 1, 5, "/a/base.apk", List.of(), SIGNED);
+        PackageSnapshot rotated = new PackageSnapshot(PACKAGE, 1, 5, "/a/base.apk", List.of(), ROTATED);
+        equal(ROTATED, run(answers(rotated), files, listing()).signers, "the signers of the install that was read");
+
+        // The signing key changed between the snapshots and nothing else did: the package is read once more.
+        files.opened.clear();
+        PackageReport changed = run(answers(signed, rotated), files, listing());
+        equal(2, files.opened.size(), "a signer change is a change of the install");
+        equal(ROTATED, changed.signers, "the result is the second install's");
+
+        PackageSnapshot unknown = new PackageSnapshot(PACKAGE, 1, 5, "/a/base.apk", List.of(), null);
+        equal(null, run(answers(unknown), files, listing()).signers, "no signers when the platform reported none");
+        equal(null, run(name -> null, files, listing()).signers, "a package that was not read has no signers");
+        equal(null, PackageReport.incomplete(PACKAGE, Reason.CHANGED).signers, "nor does one that kept changing");
+        that(!PackageReport.of(signed, List.of(ScanReport.complete(Verdict.NO_KNOWN_MATCH, sha256(BASE), BASE.length, DB, List.of())))
+            .equals(PackageReport.of(rotated, List.of(ScanReport.complete(Verdict.NO_KNOWN_MATCH, sha256(BASE), BASE.length, DB, List.of())))),
+            "reports of installs with other signers differ");
     }
 
     public static void testAPackageThatIsGoneIsUnavailable() throws Exception {
@@ -238,7 +268,7 @@ public final class PackageScanTest {
         fails(IllegalArgumentException.class, () -> snapshot(1, "/a/base.apk", "feature", "/a/base.apk"));
         fails(IllegalArgumentException.class, () -> snapshot(1, "/a/base.apk", "one", "/a/x.apk", "two", "/a/x.apk"));
         fails(NullPointerException.class, () -> snapshot(1, null));
-        fails(IllegalArgumentException.class, () -> new PackageSnapshot("", 1, 1, "/a/base.apk", List.of()));
+        fails(IllegalArgumentException.class, () -> new PackageSnapshot("", 1, 1, "/a/base.apk", List.of(), SIGNED));
         PackageSnapshot ordered = snapshot(1, "/a/base.apk", "b", "/a/b.apk", "a", "/a/a.apk");
         equal(List.of("b", "a"), ordered.splits.stream().map(s -> s.name).collect(java.util.stream.Collectors.toList()),
             "splits keep the platform's order");

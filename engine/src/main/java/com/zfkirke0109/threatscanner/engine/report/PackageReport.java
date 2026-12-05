@@ -1,5 +1,6 @@
 package com.zfkirke0109.threatscanner.engine.report;
 
+import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -22,6 +23,11 @@ public final class PackageReport {
     public final Reason reason;
     public final DatabaseIdentity database;
     public final List<Unit> units;
+    /**
+     * The signers the platform reported for the install that was checked; null when it reported none or no consistent
+     * snapshot was read. Issue 09.3.
+     */
+    public final SignerIdentity signers;
 
     /** One APK of the package. */
     public static final class Unit {
@@ -46,7 +52,7 @@ public final class PackageReport {
     }
 
     private PackageReport(String packageName, Long versionCode, Verdict verdict, Coverage coverage, Reason reason,
-                          DatabaseIdentity database, List<Unit> units) {
+                          DatabaseIdentity database, List<Unit> units, SignerIdentity signers) {
         this.packageName = Objects.requireNonNull(packageName, "packageName");
         this.versionCode = versionCode;
         this.verdict = verdict;
@@ -54,12 +60,13 @@ public final class PackageReport {
         this.reason = reason;
         this.database = database;
         this.units = List.copyOf(units);
+        this.signers = signers;
     }
 
     /** A package that was not checked as a whole: it changed twice, was removed, or the check was stopped. */
     public static PackageReport incomplete(String packageName, Reason reason) {
         Objects.requireNonNull(reason, "reason");
-        return new PackageReport(packageName, null, Verdict.NONE, Coverage.INCOMPLETE, reason, null, List.of());
+        return new PackageReport(packageName, null, Verdict.NONE, Coverage.INCOMPLETE, reason, null, List.of(), null);
     }
 
     /**
@@ -91,7 +98,7 @@ public final class PackageReport {
         if (read == 0) {
             // No unit was read, so there is no package result. The base APK's reason stands for the package.
             return new PackageReport(snapshot.packageName, snapshot.versionCode, Verdict.NONE, Coverage.INCOMPLETE,
-                reports.get(0).reason, database, units);
+                reports.get(0).reason, database, units, snapshot.signers);
         }
         Coverage coverage = read == reports.size() ? Coverage.COMPLETE : Coverage.PARTIAL;
         Verdict verdict;
@@ -101,7 +108,8 @@ public final class PackageReport {
             // "No known match" is a claim about every unit; an unread unit could hold evidence.
             verdict = coverage == Coverage.COMPLETE ? Verdict.NO_KNOWN_MATCH : Verdict.NONE;
         }
-        return new PackageReport(snapshot.packageName, snapshot.versionCode, verdict, coverage, null, database, units);
+        return new PackageReport(snapshot.packageName, snapshot.versionCode, verdict, coverage, null, database, units,
+            snapshot.signers);
     }
 
     /** Which unit verdict speaks for the package: threat evidence outranks the project's test marker. */
@@ -120,15 +128,16 @@ public final class PackageReport {
         if (!(other instanceof PackageReport)) return false;
         PackageReport o = (PackageReport) other;
         return packageName.equals(o.packageName) && Objects.equals(versionCode, o.versionCode) && verdict == o.verdict
-            && coverage == o.coverage && reason == o.reason && Objects.equals(database, o.database) && units.equals(o.units);
+            && coverage == o.coverage && reason == o.reason && Objects.equals(database, o.database) && units.equals(o.units)
+            && Objects.equals(signers, o.signers);
     }
 
     @Override public int hashCode() {
-        return Objects.hash(packageName, versionCode, verdict, coverage, reason, database, units);
+        return Objects.hash(packageName, versionCode, verdict, coverage, reason, database, units, signers);
     }
 
     @Override public String toString() {
         return "PackageReport{" + packageName + (versionCode == null ? "" : " v" + versionCode) + ", " + verdict + ", "
-            + coverage + (reason == null ? "" : ", " + reason) + ", " + database + ", " + units + "}";
+            + coverage + (reason == null ? "" : ", " + reason) + ", " + database + ", " + units + ", " + signers + "}";
     }
 }
