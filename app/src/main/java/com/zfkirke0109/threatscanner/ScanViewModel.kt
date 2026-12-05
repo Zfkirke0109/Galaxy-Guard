@@ -11,8 +11,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
+import com.zfkirke0109.threatscanner.data.StoreLookup
 import com.zfkirke0109.threatscanner.engine.DigestScanner
-import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
@@ -47,16 +47,11 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
             controller.reject(Reason.UNAVAILABLE)
             return
         }
-        val documents = DocumentReader(app.contentResolver, closer) { digest -> seedLookup(digest) }
+        val documents = DocumentReader(app.contentResolver, closer, StoreLookup { (app as ThreatScannerApp).evidence.store() })
         controller.start { job -> documents.read(uri, job, DigestScanner.MAX_BYTES) }
     }
 
     fun cancel() = controller.cancel()
-
-    private fun seedLookup(digest: String): DocumentScan.LookupResult {
-        val hit = SeedIndex.lookup(app, digest)
-        return DocumentScan.LookupResult(hit.listed, DatabaseIdentity("echap", hit.revision, hit.date, hit.count, 1))
-    }
 
     override fun onCleared() {
         controller.cancel()

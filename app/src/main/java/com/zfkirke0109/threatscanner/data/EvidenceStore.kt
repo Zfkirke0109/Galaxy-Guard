@@ -1,11 +1,13 @@
 package com.zfkirke0109.threatscanner.data
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** One source's revision inside a generation. All text is source data, never instructions. */
 data class SourceRevision(val id: String, val revision: String, val sourceDate: String, val count: Int)
@@ -33,10 +35,34 @@ class EvidenceStore private constructor(val file: File, private val helper: Help
         }
     }
 
-    /** A reader of the active generation. */
-    fun pin(): EvidenceReader {
+    /** Reference counts of generations held by open readers. Guarded by itself. */
+    private val pins = HashMap<Long, Int>()
+
+    /**
+     * A reader of the active generation. The generation stays readable until the reader is closed, even if a
+     * newer one is activated meanwhile.
+     */
+    fun pin(): EvidenceReader = synchronized(pins) {
         val generation = active() ?: throw IllegalStateException("No active generation")
-        return EvidenceReader(helper, generation)
+        pins[generation.generation] = (pins[generation.generation] ?: 0) + 1
+        EvidenceReader(this, helper, generation)
+    }
+
+    internal fun release(generation: Long) = synchronized(pins) {
+        val held = pins.getValue(generation) - 1
+        if (held == 0) pins.remove(generation) else pins[generation] = held
+    }
+
+    /**
+     * Deletes every generation that is neither active nor held by a reader. Holding the pin lock throughout
+     * means no reader can pin a generation between choosing what to keep and deleting the rest.
+     */
+    internal fun collect() = synchronized(pins) {
+        val held = pins.keys.toList()
+        val notHeld = if (held.isEmpty()) "" else " AND id NOT IN (" + held.joinToString(",") { "?" } + ")"
+        write { db ->
+            db.execSQL("DELETE FROM generation WHERE id <> (SELECT generation FROM active WHERE id = 1)$notHeld", held.toTypedArray())
+        }
     }
 
     /** Runs [block] in one write transaction; it commits only if [block] returns. */
@@ -120,6 +146,16 @@ class EvidenceStore private constructor(val file: File, private val helper: Help
                     PRIMARY KEY (generation, sha256, source_id),
                     FOREIGN KEY (generation, source_id) REFERENCES source_revision(generation, source_id) ON DELETE CASCADE
                 ) WITHOUT ROWID""",
+                """CREATE TABLE withdrawal (
+                    generation INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+                    source_id TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    reviewer TEXT NOT NULL,
+                    time TEXT NOT NULL,
+                    PRIMARY KEY (generation, sha256, source_id),
+                    FOREIGN KEY (generation, source_id) REFERENCES source_revision(generation, source_id) ON DELETE CASCADE
+                ) WITHOUT ROWID""",
                 """CREATE TABLE active (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     generation INTEGER NOT NULL REFERENCES generation(id)
@@ -127,19 +163,50 @@ class EvidenceStore private constructor(val file: File, private val helper: Help
             ),
         )
 
-        fun open(context: Context, file: File): EvidenceStore = EvidenceStore(file, Helper(context, file))
+        /** Opens (creating or migrating) the store and deletes generations released before it was last closed. */
+        fun open(context: Context, file: File): EvidenceStore =
+            EvidenceStore(file, Helper(context, file)).apply {
+                try {
+                    collect()
+                } catch (failure: Exception) {
+                    close()
+                    throw failure
+                }
+            }
     }
 }
 
-/** Reads one generation. Lookups use bound parameters and the (generation, sha256) primary key. */
+/**
+ * Reads one generation, which stays readable until [close]. Lookups use bound parameters and the
+ * (generation, sha256) primary key.
+ */
 class EvidenceReader internal constructor(
+    private val store: EvidenceStore,
     private val helper: EvidenceStore.Helper,
     val generation: Generation,
 ) : Closeable {
+    private val closed = AtomicBoolean(false)
+
     /** The sources that list [sha256] in this generation, by source ID. */
     fun lookup(sha256: String): List<String> =
-        helper.readableDatabase.rawQuery(EvidenceStore.LOOKUP_SQL, arrayOf(generation.generation.toString(), sha256))
-            .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        query(EvidenceStore.LOOKUP_SQL, sha256) { it.getString(0) }
 
-    override fun close() {}
+    /** Withdrawals recorded in this generation for [sha256]. */
+    fun withdrawals(sha256: String): List<Withdrawal> =
+        query(WITHDRAWALS_SQL, sha256) { Withdrawal(it.getString(0), sha256, it.getString(1), it.getString(2), it.getString(3)) }
+
+    private fun <T> query(sql: String, sha256: String, row: (Cursor) -> T): List<T> {
+        check(!closed.get()) { "Reader closed" }
+        return helper.readableDatabase.rawQuery(sql, arrayOf(generation.generation.toString(), sha256))
+            .use { cursor -> buildList { while (cursor.moveToNext()) add(row(cursor)) } }
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) store.release(generation.generation)
+    }
+
+    private companion object {
+        const val WITHDRAWALS_SQL =
+            "SELECT source_id, reason, reviewer, time FROM withdrawal WHERE generation = ? AND sha256 = ? ORDER BY source_id"
+    }
 }

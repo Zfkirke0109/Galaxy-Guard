@@ -82,8 +82,9 @@ class GenerationMigrationTest {
     }
 
     private fun v1Rows(): List<String> {
+        // The starter's v1 seed, as the repository keeps it. The APK no longer ships it.
         val copy = tmp.newFile("indicators.sqlite")
-        context.assets.open("indicators.sqlite").use { input -> copy.outputStream().use { input.copyTo(it) } }
+        File(System.getProperty("user.dir")!!).resolveSibling("seed").resolve("indicators.sqlite").copyTo(copy, overwrite = true)
         return SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             assertEquals(1, db.version)
             strings(db, "SELECT sha256 FROM artifact_hash WHERE source_id = 'echap' AND assessment = 'listed' ORDER BY sha256")

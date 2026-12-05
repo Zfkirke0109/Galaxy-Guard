@@ -22,6 +22,9 @@ class SourceSnapshot(
     val records: () -> InputStream,
 )
 
+/** A reviewer's withdrawal of one digest from one source, as the publisher records it. */
+data class Withdrawal(val source: String, val sha256: String, val reason: String, val reviewer: String, val time: String)
+
 /** A generation as authenticated metadata describes it; [digest] identifies that metadata. */
 class GenerationSnapshot(
     val generation: Long,
@@ -29,10 +32,16 @@ class GenerationSnapshot(
     val schema: Int,
     val minReader: Int,
     val sources: List<SourceSnapshot>,
+    val withdrawals: List<Withdrawal> = emptyList(),
 )
 
 /** Content that can never activate. Retrying the same content gives the same answer. */
-enum class RejectReason { UNSUPPORTED, INVALID_METADATA, STALE, CONFLICT, INVALID_RECORD, COUNT_MISMATCH, DIGEST_MISMATCH }
+enum class RejectReason {
+    UNSUPPORTED, INVALID_METADATA, STALE, CONFLICT, INVALID_RECORD, COUNT_MISMATCH, DIGEST_MISMATCH,
+
+    /** A source lists a digest that the same generation withdraws from it. */
+    WITHDRAWN_LISTED,
+}
 
 /** Conditions that may clear: the same content can be retried later. */
 enum class DeferReason { LOW_SPACE, READ_FAILED }
@@ -55,7 +64,7 @@ class GenerationImporter(
 ) {
     fun import(snapshot: GenerationSnapshot): ImportResult {
         check(snapshot)?.let { return ImportResult.Rejected(it) }
-        return try {
+        val result = try {
             store.write { db -> importIn(db, snapshot) }
         } catch (refused: Refused) {
             refused.result
@@ -64,6 +73,10 @@ class GenerationImporter(
         } catch (_: IOException) {
             ImportResult.Deferred(DeferReason.READ_FAILED)
         }
+        // The new generation is committed. Retired generations go now unless a reader holds them; if this
+        // fails, the next import or open collects them.
+        if (result is ImportResult.Activated) store.collect()
+        return result
     }
 
     private fun importIn(db: SQLiteDatabase, snapshot: GenerationSnapshot): ImportResult {
@@ -91,10 +104,12 @@ class GenerationImporter(
                     "INSERT INTO source_revision(generation, source_id, revision, source_date, record_count) VALUES (?, ?, ?, ?, ?)",
                     arrayOf<Any>(generation, source.id, source.revision, source.sourceDate, source.count),
                 )
+                val withdrawn = snapshot.withdrawals.filter { it.source == source.id }.mapTo(HashSet()) { it.sha256 }
                 CanonicalRecords(source.records()).use { records ->
                     while (true) {
                         val sha256 = records.next() ?: break
                         if (records.count > source.count) throw Refused(RejectReason.COUNT_MISMATCH)
+                        if (sha256 in withdrawn) throw Refused(RejectReason.WITHDRAWN_LISTED)
                         insert.bindLong(1, generation)
                         insert.bindString(2, sha256)
                         insert.bindString(3, source.id)
@@ -104,6 +119,12 @@ class GenerationImporter(
                     if (records.sha256() != source.canonicalSha256) throw Refused(RejectReason.DIGEST_MISMATCH)
                 }
             }
+        }
+        for (w in snapshot.withdrawals) {
+            db.execSQL(
+                "INSERT INTO withdrawal(generation, sha256, source_id, reason, reviewer, time) VALUES (?, ?, ?, ?, ?, ?)",
+                arrayOf<Any>(generation, w.sha256, w.source, w.reason, w.reviewer, w.time),
+            )
         }
         db.execSQL("INSERT OR REPLACE INTO active(id, generation) VALUES (1, ?)", arrayOf<Any>(generation))
         return ImportResult.Activated(generation)
@@ -173,6 +194,7 @@ class GenerationImporter(
         private val HEX64 = Regex("[0-9a-f]{64}")
         private val SOURCE_ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
         private val REVISION = Regex("[!-~]{1,128}")
+        private val TEXT = Regex("[^\\p{Cntrl}]{1,512}")
         private val UTC_TIME = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
         private const val ACTIVE_SQL =
@@ -188,7 +210,14 @@ class GenerationImporter(
                     SOURCE_ID.matches(source.id) && REVISION.matches(source.revision) && utc(source.sourceDate) &&
                         HEX64.matches(source.canonicalSha256) && source.count in 1..MAX_RECORDS
                 }
-            return if (valid) null else RejectReason.INVALID_METADATA
+            val ids = sources.mapTo(HashSet()) { it.id }
+            val withdrawals = snapshot.withdrawals
+            val validWithdrawals = withdrawals.size <= MAX_RECORDS &&
+                withdrawals.mapTo(HashSet()) { it.source to it.sha256 }.size == withdrawals.size &&
+                withdrawals.all { w ->
+                    w.source in ids && HEX64.matches(w.sha256) && TEXT.matches(w.reason) && TEXT.matches(w.reviewer) && utc(w.time)
+                }
+            return if (valid && validWithdrawals) null else RejectReason.INVALID_METADATA
         }
 
         private fun utc(text: String): Boolean =

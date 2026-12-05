@@ -1,12 +1,9 @@
 package com.zfkirke0109.threatscanner.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -16,6 +13,14 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import com.zfkirke0109.threatscanner.data.Snapshots.DATE
+import com.zfkirke0109.threatscanner.data.Snapshots.FIRST_SEED
+import com.zfkirke0109.threatscanner.data.Snapshots.canonical
+import com.zfkirke0109.threatscanner.data.Snapshots.digest
+import com.zfkirke0109.threatscanner.data.Snapshots.generation
+import com.zfkirke0109.threatscanner.data.Snapshots.rows
+import com.zfkirke0109.threatscanner.data.Snapshots.sha256
+import com.zfkirke0109.threatscanner.data.Snapshots.source
 
 /**
  * A generation activates whole or not at all. Every refusal and every interruption leaves the active
@@ -210,43 +215,9 @@ class GenerationImporterTest {
         }
     }
 
-    private fun rows(db: File, sql: String): List<String> =
-        SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READONLY).use { database ->
-            database.rawQuery(sql, null).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
-        }
-
     private class Killed : IOException("process killed")
 
     private companion object {
-        const val DATE = "2026-11-30T00:00:00Z"
-        const val FIRST_SEED = "00028565c848d277e82cae6a06212bd2bb30f25ab6b5e34f8e5af60e175cfe56"
-
-        fun sha256(text: String): String =
-            MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
-
-        /** A synthetic, harmless digest: the SHA-256 of a short label. */
-        fun digest(i: Int) = sha256("synthetic record $i")
-
-        /** The canonical form: sorted digests, each followed by a newline. */
-        fun canonical(vararg hashes: String) = hashes.sorted().joinToString("") { it + "\n" }
-
-        fun source(
-            id: String,
-            text: String,
-            count: Int = text.count { it == '\n' },
-            canonicalSha256: String = sha256(text),
-            revision: String = "rev-$id",
-            sourceDate: String = DATE,
-        ) = SourceSnapshot(id, revision, sourceDate, count, canonicalSha256) { ByteArrayInputStream(text.toByteArray()) }
-
-        fun generation(
-            n: Long,
-            vararg sources: SourceSnapshot,
-            digest: String = sha256("manifest $n"),
-            schema: Int = 1,
-            minReader: Int = 1,
-        ) = GenerationSnapshot(n, digest, schema, minReader, sources.toList())
-
         /** Serves [bytes], running [atFailure] and then throwing [failure] once [limit] bytes have been read. */
         fun failAfter(bytes: ByteArray, limit: Int, failure: IOException, atFailure: () -> Unit = {}): InputStream =
             object : InputStream() {
