@@ -22,7 +22,8 @@ jobs:
           TUF_REFERENCE_REQUIRED=1 "$RUNNER_TEMP/tuf/bin/python" -m unittest tests.test_tuf_vectors -v
       - name: Install the pinned Android SDK targets
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"'
-      - run: bash gradlew --no-daemon :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
+      # The app's Robolectric tests run on JDK 21 (Android 17's platform jar is Java 21 bytecode); the build stays on 17.
+      - run: bash gradlew --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: android-debug

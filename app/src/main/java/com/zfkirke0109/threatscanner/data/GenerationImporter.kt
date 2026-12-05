@@ -1,0 +1,202 @@
+package com.zfkirke0109.threatscanner.data
+
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteFullException
+import java.io.BufferedInputStream
+import java.io.Closeable
+import java.io.DataInputStream
+import java.io.EOFException
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+import java.time.Instant
+import java.time.format.DateTimeParseException
+
+/** One source's records for a generation: its canonical list of lowercase SHA-256 digests, one per line. */
+class SourceSnapshot(
+    val id: String,
+    val revision: String,
+    val sourceDate: String,
+    val count: Int,
+    val canonicalSha256: String,
+    val records: () -> InputStream,
+)
+
+/** A generation as authenticated metadata describes it; [digest] identifies that metadata. */
+class GenerationSnapshot(
+    val generation: Long,
+    val digest: String,
+    val schema: Int,
+    val minReader: Int,
+    val sources: List<SourceSnapshot>,
+)
+
+/** Content that can never activate. Retrying the same content gives the same answer. */
+enum class RejectReason { UNSUPPORTED, INVALID_METADATA, STALE, CONFLICT, INVALID_RECORD, COUNT_MISMATCH, DIGEST_MISMATCH }
+
+/** Conditions that may clear: the same content can be retried later. */
+enum class DeferReason { LOW_SPACE, READ_FAILED }
+
+sealed interface ImportResult {
+    data class Activated(val generation: Long) : ImportResult
+    data object AlreadyCurrent : ImportResult
+    data class Deferred(val reason: DeferReason) : ImportResult
+    data class Rejected(val reason: RejectReason) : ImportResult
+}
+
+/**
+ * Imports a generation and activates it in one transaction. Metadata is checked before any record is read;
+ * records are checked as they stream in. Any refusal or interruption rolls the transaction back, so the
+ * previously active generation stays active.
+ */
+class GenerationImporter(
+    private val store: EvidenceStore,
+    private val usableSpace: () -> Long = { store.file.absoluteFile.parentFile?.usableSpace ?: 0L },
+) {
+    fun import(snapshot: GenerationSnapshot): ImportResult {
+        check(snapshot)?.let { return ImportResult.Rejected(it) }
+        return try {
+            store.write { db -> importIn(db, snapshot) }
+        } catch (refused: Refused) {
+            refused.result
+        } catch (_: SQLiteFullException) {
+            ImportResult.Deferred(DeferReason.LOW_SPACE)
+        } catch (_: IOException) {
+            ImportResult.Deferred(DeferReason.READ_FAILED)
+        }
+    }
+
+    private fun importIn(db: SQLiteDatabase, snapshot: GenerationSnapshot): ImportResult {
+        val generation = snapshot.generation
+        db.rawQuery(ACTIVE_SQL, null).use { active ->
+            if (active.moveToFirst()) {
+                val current = active.getLong(0)
+                if (generation < current) return ImportResult.Rejected(RejectReason.STALE)
+                if (generation == current) {
+                    return if (active.getString(1) == snapshot.digest) ImportResult.AlreadyCurrent
+                    else ImportResult.Rejected(RejectReason.CONFLICT)
+                }
+            }
+        }
+        val needed = RESERVE_BYTES + snapshot.sources.sumOf { it.count.toLong() } * BYTES_PER_RECORD
+        if (usableSpace() < needed) return ImportResult.Deferred(DeferReason.LOW_SPACE)
+
+        db.execSQL(
+            "INSERT INTO generation(id, digest, data_schema, min_reader) VALUES (?, ?, ?, ?)",
+            arrayOf<Any>(generation, snapshot.digest, snapshot.schema, snapshot.minReader),
+        )
+        db.compileStatement("INSERT INTO artifact_evidence(generation, sha256, source_id) VALUES (?, ?, ?)").use { insert ->
+            for (source in snapshot.sources) {
+                db.execSQL(
+                    "INSERT INTO source_revision(generation, source_id, revision, source_date, record_count) VALUES (?, ?, ?, ?, ?)",
+                    arrayOf<Any>(generation, source.id, source.revision, source.sourceDate, source.count),
+                )
+                CanonicalRecords(source.records()).use { records ->
+                    while (true) {
+                        val sha256 = records.next() ?: break
+                        if (records.count > source.count) throw Refused(RejectReason.COUNT_MISMATCH)
+                        insert.bindLong(1, generation)
+                        insert.bindString(2, sha256)
+                        insert.bindString(3, source.id)
+                        insert.executeInsert()
+                    }
+                    if (records.count != source.count) throw Refused(RejectReason.COUNT_MISMATCH)
+                    if (records.sha256() != source.canonicalSha256) throw Refused(RejectReason.DIGEST_MISMATCH)
+                }
+            }
+        }
+        db.execSQL("INSERT OR REPLACE INTO active(id, generation) VALUES (1, ?)", arrayOf<Any>(generation))
+        return ImportResult.Activated(generation)
+    }
+
+    /** Thrown inside the transaction so it rolls back. */
+    private class Refused(reason: RejectReason) : Exception(reason.name) {
+        val result = ImportResult.Rejected(reason)
+    }
+
+    /**
+     * Streams a canonical list: exactly 64 lowercase hex characters and a newline per record, strictly
+     * increasing. Any other byte sequence is an invalid record, never a read failure.
+     */
+    private class CanonicalRecords(input: InputStream) : Closeable {
+        private val stream = DataInputStream(BufferedInputStream(input, 1 shl 16))
+        private val digest = MessageDigest.getInstance("SHA-256")
+        private val record = ByteArray(RECORD_BYTES)
+        private var previous: String? = null
+        var count = 0
+            private set
+
+        /** The next digest, or null at the end of the list. */
+        fun next(): String? {
+            val first = stream.read()
+            if (first < 0) return null
+            record[0] = first.toByte()
+            try {
+                stream.readFully(record, 1, RECORD_BYTES - 1)
+            } catch (_: EOFException) {
+                throw Refused(RejectReason.INVALID_RECORD)
+            }
+            if (record[RECORD_BYTES - 1] != NEWLINE) throw Refused(RejectReason.INVALID_RECORD)
+            for (i in 0 until RECORD_BYTES - 1) {
+                val c = record[i].toInt()
+                if (c !in '0'.code..'9'.code && c !in 'a'.code..'f'.code) throw Refused(RejectReason.INVALID_RECORD)
+            }
+            val value = String(record, 0, RECORD_BYTES - 1, Charsets.US_ASCII)
+            previous?.let { if (value <= it) throw Refused(RejectReason.INVALID_RECORD) }
+            previous = value
+            digest.update(record)
+            count++
+            return value
+        }
+
+        fun sha256(): String = digest.digest().joinToString("") { "%02x".format(it) }
+
+        override fun close() = stream.close()
+    }
+
+    companion object {
+        /** Free space an import must leave on the volume. */
+        const val RESERVE_BYTES = 32L shl 20
+
+        /** A generous per-record estimate of database, index and write-ahead log growth. */
+        const val BYTES_PER_RECORD = 256L
+
+        /** The catalog data schema and reader version this app understands. */
+        const val DATA_SCHEMA = 1
+        const val READER_VERSION = 1
+
+        const val MAX_SOURCES = 16
+        const val MAX_RECORDS = 200_000
+
+        private const val RECORD_BYTES = 65
+        private const val NEWLINE = '\n'.code.toByte()
+        private val HEX64 = Regex("[0-9a-f]{64}")
+        private val SOURCE_ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
+        private val REVISION = Regex("[!-~]{1,128}")
+        private val UTC_TIME = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+        private const val ACTIVE_SQL =
+            "SELECT a.generation, g.digest FROM active a JOIN generation g ON g.id = a.generation WHERE a.id = 1"
+
+        /** The first problem with the metadata alone, or null. No record is read. */
+        private fun check(snapshot: GenerationSnapshot): RejectReason? {
+            if (snapshot.schema != DATA_SCHEMA || snapshot.minReader > READER_VERSION) return RejectReason.UNSUPPORTED
+            val sources = snapshot.sources
+            val valid = snapshot.generation >= 1 && HEX64.matches(snapshot.digest) &&
+                sources.size in 1..MAX_SOURCES && sources.map { it.id }.toSet().size == sources.size &&
+                sources.all { source ->
+                    SOURCE_ID.matches(source.id) && REVISION.matches(source.revision) && utc(source.sourceDate) &&
+                        HEX64.matches(source.canonicalSha256) && source.count in 1..MAX_RECORDS
+                }
+            return if (valid) null else RejectReason.INVALID_METADATA
+        }
+
+        private fun utc(text: String): Boolean =
+            UTC_TIME.matches(text) && try {
+                Instant.parse(text)
+                true
+            } catch (_: DateTimeParseException) {
+                false
+            }
+    }
+}

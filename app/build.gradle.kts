@@ -19,6 +19,8 @@ android {
     sourceSets["main"].assets.srcDir(rootProject.file("seed"))
     // Instrumented tests read the two harmless project fixtures from the test APK.
     sourceSets["androidTest"].assets.srcDir(rootProject.file("fixtures"))
+    // Robolectric JVM tests read the bundled seed through the merged assets and use Android's SQLite.
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 dependencies {
@@ -28,7 +30,13 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.10.0")
     implementation("androidx.core:core-ktx:1.17.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
+
+// Robolectric runs the JVM tests on the Android 17 platform jar, which is Java 21 bytecode (class file version 65).
+// The build keeps its own JDK; only the test JVM needs 21.
+val testLauncher = extensions.getByType<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+tasks.withType<Test>().configureEach { javaLauncher.set(testLauncher) }
