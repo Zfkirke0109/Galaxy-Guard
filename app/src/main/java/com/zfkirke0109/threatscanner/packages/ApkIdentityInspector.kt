@@ -33,6 +33,12 @@ sealed interface ApkInspection {
 
     /** The check stopped before an answer, so there is no identity. */
     data class NotChecked(val reason: Reason) : ApkInspection
+
+    /**
+     * The file is a ZIP archive without AndroidManifest.xml at its root, such as a document, an archive or an app
+     * bundle: not an APK, so it has no app signature to check. Android looks the name up exactly, as apksig does.
+     */
+    data object NotAnApk : ApkInspection
 }
 
 /**
@@ -87,6 +93,7 @@ class ApkIdentityInspector(
         when (scan(directory, sections.zipCentralDirectoryRecordCount)) {
             Directory.TOO_LARGE -> return ApkInspection.NotChecked(Reason.OVERSIZE)
             Directory.MALFORMED -> return INVALID
+            Directory.NO_MANIFEST -> return ApkInspection.NotAnApk
             Directory.WITHIN_LIMITS -> Unit
         }
         // apksig's parsers see data from anywhere: whatever they reject, by any exception, gives no identity.
@@ -201,13 +208,17 @@ class ApkIdentityInspector(
             return if (size in 0..directoryOffset - 8) size + 8 else 0
         }
 
-        private enum class Directory { WITHIN_LIMITS, TOO_LARGE, MALFORMED }
+        private enum class Directory { WITHIN_LIMITS, TOO_LARGE, MALFORMED, NO_MANIFEST }
 
-        /** Checks the size each entry that apksig reads whole claims in the central directory, which apksig trusts. */
+        /**
+         * Checks the size each entry that apksig reads whole claims in the central directory, which apksig trusts, and
+         * that the archive holds AndroidManifest.xml.
+         */
         private fun scan(directory: ByteBuffer, records: Int): Directory {
             val buffer = directory.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             val limit = buffer.limit()
             var position = buffer.position()
+            var manifest = false
             repeat(records) {
                 if (limit - position < CENTRAL_RECORD_SIZE || buffer.getInt(position) != CENTRAL_RECORD) return Directory.MALFORMED
                 val size = buffer.getInt(position + 24).toLong() and 0xffffffffL
@@ -217,10 +228,12 @@ class ApkIdentityInspector(
                 if (end > limit) return Directory.MALFORMED
                 val name = ByteArray(nameLength)
                 for (i in 0 until nameLength) name[i] = buffer.get(position + CENTRAL_RECORD_SIZE + i)
-                if (size > MAX_WHOLE_ENTRY && readWhole(String(name, Charsets.UTF_8))) return Directory.TOO_LARGE
+                val entry = String(name, Charsets.UTF_8)
+                if (size > MAX_WHOLE_ENTRY && readWhole(entry)) return Directory.TOO_LARGE
+                manifest = manifest || entry == ApkUtils.ANDROID_MANIFEST_ZIP_ENTRY_NAME
                 position = end
             }
-            return Directory.WITHIN_LIMITS
+            return if (manifest) Directory.WITHIN_LIMITS else Directory.NO_MANIFEST
         }
 
         private fun readWhole(name: String): Boolean {

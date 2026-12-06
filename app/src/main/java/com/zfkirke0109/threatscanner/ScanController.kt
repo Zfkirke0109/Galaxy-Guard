@@ -6,11 +6,16 @@ import com.zfkirke0109.threatscanner.engine.report.Evidence
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import com.zfkirke0109.threatscanner.packages.ApkCheck
+import com.zfkirke0109.threatscanner.packages.DocumentResult
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Saved screen state. Holds only what the screen shows: never URIs, file names or file contents. */
+/**
+ * Saved screen state. Holds only what the screen shows: never URIs, file names or file contents, and nothing read from
+ * inside a picked APK, such as the name it gives or its signers. Only the fact that an APK was checked is kept.
+ */
 interface StateStore {
     operator fun get(key: String): Any?
     operator fun set(key: String, value: Any?)
@@ -26,7 +31,7 @@ interface UiThread {
 sealed interface ScreenState {
     data object Ready : ScreenState
     data object Busy : ScreenState
-    data class Done(val report: ScanReport) : ScreenState
+    data class Done(val report: ScanReport, val apk: ApkCheck? = null) : ScreenState
 }
 
 /** One read. Cancellation runs registered hooks once, for example to close a blocked provider stream. */
@@ -67,7 +72,7 @@ class ScanController(
         private set
 
     /** Starts [task] on the worker unless a read is already running. */
-    fun start(task: (ScanJob) -> ScanReport): Boolean {
+    fun start(task: (ScanJob) -> DocumentResult): Boolean {
         if (active != null) return false
         val job = ScanJob(++nextId)
         active = job
@@ -76,12 +81,12 @@ class ScanController(
         set(ScreenState.Busy)
         ui.postDelayed(onTimeout, timeoutMs)
         worker.execute {
-            val report = try {
+            val result = try {
                 task(job)
             } catch (_: Exception) {
-                ScanReport.incomplete(Reason.READ_ERROR, 0, null)
+                DocumentResult(ScanReport.incomplete(Reason.READ_ERROR, 0, null))
             }
-            ui.post { finish(job, report) }
+            ui.post { finish(job, result) }
         }
         return true
     }
@@ -95,10 +100,10 @@ class ScanController(
         if (active == null) set(ScreenState.Done(ScanReport.incomplete(reason, 0, null)))
     }
 
-    private fun finish(job: ScanJob, report: ScanReport) {
+    private fun finish(job: ScanJob, result: DocumentResult) {
         if (active !== job || job.isCancelled) return
         clearActive()
-        set(ScreenState.Done(report))
+        set(ScreenState.Done(result.report, result.apk))
     }
 
     private fun stop(job: ScanJob, reason: Reason) {
@@ -152,6 +157,7 @@ object ReportCodec {
                 val db = r.database
                 store[P + "db"] = db?.let { arrayListOf(it.source, it.revision, it.sourceDate, it.count.toString(), it.generation.toString()) }
                 store[P + "evidence"] = ArrayList(r.evidence.map { listOf(it.source, it.evidenceId, it.strength, it.category).joinToString(SEP.toString()) })
+                store[P + "apk"] = state.apk != null
                 store[PHASE] = "done"
             }
         }
@@ -160,7 +166,8 @@ object ReportCodec {
     fun load(store: StateStore): ScreenState = try {
         when (store[PHASE]) {
             "busy" -> ScreenState.Busy
-            "done" -> ScreenState.Done(decode(store))
+            // A restored APK check says only that its result was not kept. Older saved state has no marker.
+            "done" -> ScreenState.Done(decode(store), if (store[P + "apk"] as Boolean? == true) ApkCheck.NotKept else null)
             else -> ScreenState.Ready
         }
     } catch (_: RuntimeException) {

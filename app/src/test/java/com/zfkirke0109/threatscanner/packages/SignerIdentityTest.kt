@@ -37,6 +37,7 @@ class SignerIdentityTest {
         when (val inspection = ApkIdentityInspector(platform).inspect(apk)) {
             is ApkInspection.Checked -> inspection
             is ApkInspection.NotChecked -> fail("${apk.name} was not checked: ${inspection.reason}") as Nothing
+            ApkInspection.NotAnApk -> fail("${apk.name} is not an APK") as Nothing
         }
 
     private fun ApkInspection.Checked.confirms(identity: PackageIdentity) = identity.isConfirmedBy(packageName, this.identity)
@@ -177,6 +178,31 @@ class SignerIdentityTest {
         assertEquals(SignerIdentity.invalid(), checked(text).identity)
         val empty = File(folder.root, "empty.apk").apply { writeBytes(ByteArray(0)) }
         assertEquals(SignerIdentity.invalid(), checked(empty).identity)
+    }
+
+    @Test fun aZipWithoutAnAppManifestIsNotAnApk() {
+        // Documents, archives and app bundles are ZIP files too. Android installs an APK only with AndroidManifest.xml
+        // at its root; without one, the file is not an app at all rather than an app with a broken signature.
+        val zip = zipOf(File(folder.root, "photos.zip"), "notes.txt")
+        assertEquals(ApkInspection.NotAnApk, ApkIdentityInspector(ANDROID_17).inspect(zip))
+        val bundle = zipOf(File(folder.root, "app.aab"), "base/manifest/AndroidManifest.xml")
+        assertEquals(ApkInspection.NotAnApk, ApkIdentityInspector(ANDROID_17).inspect(bundle))
+        val lowerCase = zipOf(File(folder.root, "lower.apk"), "androidmanifest.xml")
+        assertEquals("Android looks the name up exactly", ApkInspection.NotAnApk, ApkIdentityInspector(ANDROID_17).inspect(lowerCase))
+        val textManifest = zipOf(File(folder.root, "text.apk"), "AndroidManifest.xml")
+        assertEquals("a manifest Android cannot read", SignerIdentity.invalid(), checked(textManifest).identity)
+    }
+
+    /** A ZIP file of harmless text entries named [names]. */
+    private fun zipOf(file: File, vararg names: String): File {
+        java.util.zip.ZipOutputStream(file.outputStream()).use { out ->
+            for (name in names) {
+                out.putNextEntry(java.util.zip.ZipEntry(name))
+                out.write("Harmless text, not an app.\n".toByteArray())
+                out.closeEntry()
+            }
+        }
+        return file
     }
 
     companion object {

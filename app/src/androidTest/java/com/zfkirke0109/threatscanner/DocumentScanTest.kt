@@ -13,6 +13,11 @@ import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import com.zfkirke0109.threatscanner.packages.ApkCheck
+import com.zfkirke0109.threatscanner.packages.ApkInspection
+import com.zfkirke0109.threatscanner.packages.ApkStaging
+import com.zfkirke0109.threatscanner.packages.InstalledArtifactSource
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 import org.junit.After
@@ -113,14 +118,37 @@ class DocumentScanTest {
         serve("large", Script(ByteArray(4096)))
         val closer = Executors.newSingleThreadExecutor()
         try {
-            val reader = DocumentReader(context.contentResolver, closer) { error("lookup after an oversize read") }
-            val report = reader.read(FixtureProvider.uri(context, "large"), ScanJob(1), maxBytes = 1024)
+            val staging = ApkStaging(File(context.cacheDir, "apk-staging-test"))
+            val reader = DocumentReader(context.contentResolver, closer, { error("lookup after an oversize read") }) { staging }
+            val result = reader.read(FixtureProvider.uri(context, "large"), ScanJob(1), maxBytes = 1024, deadline = System.nanoTime() + 60_000_000_000)
+            val report = result.report
+            assertNull(result.apk)
             assertEquals(Reason.OVERSIZE, report.reason)
             assertEquals(Coverage.INCOMPLETE, report.coverage)
             assertNull(report.sha256)
         } finally {
             closer.shutdown()
         }
+    }
+
+    @Test
+    fun aPickedApkIsCheckedAsAndroidChecksIt() = withScreen { scenario, model ->
+        // This app's own APK, picked like a download: its signers must be the ones Android verified when installing it.
+        val packages = context.packageManager
+        val installed = InstalledArtifactSource(packages).snapshot(context.packageName)!!
+        serve("app", Script(File(installed.basePath).readBytes(), chunk = 64 * 1024))
+        scan(model, "app")
+        val report = awaitReport(model) { it.coverage == Coverage.COMPLETE }
+        var state: ScreenState? = null
+        onMain { state = model.state.value }
+        val apk = ((state as ScreenState.Done).apk as ApkCheck.Inspected).inspection as ApkInspection.Checked
+        assertEquals(installed.signers, apk.identity)
+        assertEquals(context.packageName, apk.packageName)
+        assertEquals(installed.versionCode, apk.versionCode)
+        assertEquals(ReportText.render(context, state!!), status(scenario))
+        assertTrue(report.sha256 != null)
+        val staged = File(context.cacheDir, ThreatScannerApp.STAGING_DIR).list().orEmpty()
+        assertEquals("no copy outlives its check", 0, staged.size)
     }
 
     private fun assertStopped(script: Script, reason: Reason, bytesRead: Long) = withScreen { scenario, model ->

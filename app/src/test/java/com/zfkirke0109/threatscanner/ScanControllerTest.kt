@@ -1,11 +1,16 @@
 package com.zfkirke0109.threatscanner
 
+import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
+import com.zfkirke0109.threatscanner.engine.identity.SignerSet
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Evidence
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import com.zfkirke0109.threatscanner.packages.ApkCheck
+import com.zfkirke0109.threatscanner.packages.ApkInspection
+import com.zfkirke0109.threatscanner.packages.DocumentResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,6 +21,9 @@ class ScanControllerTest {
     private val db = DatabaseIdentity("echap", "426156175adc84af7fbdd41486c046f9ecb40436", "2026-10-20T19:19:33Z", 3228, 1)
     private val digest = "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
     private val clean = ScanReport.complete(Verdict.NO_KNOWN_MATCH, digest, 69, db, emptyList())
+    private val checkedApk = ApkCheck.Inspected(
+        ApkInspection.Checked(SignerIdentity.verified(SignerSet.ofDigests(listOf(APK_SIGNER)), emptyList()), APK_PACKAGE, 7),
+    )
 
     private val ui = FakeUi()
     private val worker = ManualWorker()
@@ -27,7 +35,7 @@ class ScanControllerTest {
 
     @Test fun completedScanPublishesReportAndPersistsScreenStateOnly() {
         val c = controller()
-        assertTrue(c.start { clean })
+        assertTrue(c.start { DocumentResult(clean) })
         assertEquals(ScreenState.Busy, c.state)
         worker.runNext(); ui.drain()
         assertEquals(ScreenState.Done(clean), c.state)
@@ -39,7 +47,7 @@ class ScanControllerTest {
     @Test fun cancelledJobCannotPublishLate() {
         val c = controller()
         var sawCancel = false
-        c.start { job -> job.onCancel { sawCancel = true }; clean }
+        c.start { job -> job.onCancel { sawCancel = true }; DocumentResult(clean) }
         c.cancel()
         assertEquals(Reason.CANCELLED, (c.state as ScreenState.Done).report.reason)
         worker.runNext(); ui.drain()          // the hook registers on the worker after cancel and still runs
@@ -51,9 +59,9 @@ class ScanControllerTest {
         val c = controller()
         val newer = ScanReport.complete(Verdict.SELF_TEST, DocumentScanSelfTest.MARKER, 43, db,
             listOf(DocumentScan.SELF_TEST_EVIDENCE))
-        c.start { clean }
+        c.start { DocumentResult(clean) }
         c.cancel()
-        assertTrue(c.start { newer })
+        assertTrue(c.start { DocumentResult(newer) })
         worker.runNext(); ui.drain()          // old job finishes while the new one is active
         assertEquals(ScreenState.Busy, c.state)
         worker.runNext(); ui.drain()
@@ -62,15 +70,15 @@ class ScanControllerTest {
 
     @Test fun onlyOneReadAtATime() {
         val c = controller()
-        assertTrue(c.start { clean })
-        assertFalse(c.start { clean })
+        assertTrue(c.start { DocumentResult(clean) })
+        assertFalse(c.start { DocumentResult(clean) })
         assertEquals(1, worker.queue.size)
     }
 
     @Test fun timeoutStopsTheJobAndDiscardsItsResult() {
         val c = controller(timeoutMs = 1_000)
         var sawCancel = false
-        c.start { job -> job.onCancel { sawCancel = true }; clean }
+        c.start { job -> job.onCancel { sawCancel = true }; DocumentResult(clean) }
         ui.advance(999)
         assertEquals(ScreenState.Busy, c.state)
         ui.advance(1)
@@ -90,7 +98,7 @@ class ScanControllerTest {
     }
 
     @Test fun processDeathDuringReadRestoresInterrupted() {
-        controller().start { clean }          // saved state says busy, then the process dies
+        controller().start { DocumentResult(clean) }          // saved state says busy, then the process dies
         val restored = controller()
         assertEquals(Reason.INTERRUPTED, (restored.state as ScreenState.Done).report.reason)
         assertTrue(worker.queue.size == 1)     // the dead job is never resumed
@@ -100,7 +108,7 @@ class ScanControllerTest {
         val listed = ScanReport.complete(Verdict.REVIEW, digest, 69, db,
             listOf(Evidence("echap", digest, Evidence.EXACT_HASH, "surveillance-associated")))
         val c = controller()
-        c.start { listed }
+        c.start { DocumentResult(listed) }
         worker.runNext(); ui.drain()
         assertEquals(ScreenState.Done(listed), controller().state)
     }
@@ -115,6 +123,40 @@ class ScanControllerTest {
         store.map["phase"] = "done"
         store.map["report.verdict"] = "NOT_A_VERDICT"
         assertEquals(ScreenState.Ready, controller().state)
+    }
+    @Test fun aSignatureCheckIsPublishedWithItsReport() {
+        val c = controller()
+        c.start { DocumentResult(clean, checkedApk) }
+        worker.runNext(); ui.drain()
+        assertEquals(ScreenState.Done(clean, checkedApk), c.state)
+        assertEquals(listOf(ScreenState.Busy, ScreenState.Done(clean, checkedApk)), published)
+    }
+
+    @Test fun processDeathKeepsTheReportButNotWhatTheApkSays() {
+        val c = controller()
+        c.start { DocumentResult(clean, checkedApk) }
+        worker.runNext(); ui.drain()
+        assertEquals(ScreenState.Done(clean, ApkCheck.NotKept), controller().state)
+        // Nothing read from inside the APK is saved: neither the name it gives nor its signers.
+        val saved = store.map.values.joinToString(" ")
+        assertFalse(saved, saved.contains(APK_PACKAGE))
+        assertFalse(saved, saved.contains(APK_SIGNER))
+    }
+
+    @Test fun aReportWithoutASignatureCheckRestoresWithoutOne() {
+        val c = controller()
+        c.start { DocumentResult(clean, checkedApk) }
+        worker.runNext(); ui.drain()
+        c.start { DocumentResult(clean) }
+        worker.runNext(); ui.drain()
+        assertEquals("a later scan clears the saved check", ScreenState.Done(clean), controller().state)
+        store.map.remove("report.apk")
+        assertEquals("state saved by an earlier version", ScreenState.Done(clean), controller().state)
+    }
+
+    private companion object {
+        const val APK_PACKAGE = "org.example.harmless"
+        val APK_SIGNER = "e".repeat(64)
     }
 }
 

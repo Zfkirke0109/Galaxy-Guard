@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.zfkirke0109.threatscanner.data.AppEvidence
+import com.zfkirke0109.threatscanner.packages.ApkStaging
 import com.zfkirke0109.threatscanner.updates.AppUpdates
 import com.zfkirke0109.threatscanner.updates.UpdateConfig
 import com.zfkirke0109.threatscanner.updates.UpdateWorkerFactory
+import java.io.File
 
 /**
  * Holds the process's one evidence store, which opens on first use off the main thread, and its one update client.
@@ -14,6 +16,12 @@ import com.zfkirke0109.threatscanner.updates.UpdateWorkerFactory
  */
 class ThreatScannerApp : Application(), Configuration.Provider {
     val evidence by lazy { AppEvidence(this) }
+
+    /**
+     * Private copies of picked APKs (issue 09.5), in the cache directory: never backed up, and Android may reclaim it.
+     * Copies left by a process that died are deleted before the first copy. First use is on a reader thread.
+     */
+    val staging by lazy { ApkStaging(File(cacheDir, STAGING_DIR)).also { it.purge() } }
 
     /** Without an update repository in this build, it schedules nothing and scans use the bundled data. */
     val updates by lazy { AppUpdates(this, UpdateConfig.load(assets), evidence::store) }
@@ -24,5 +32,9 @@ class ThreatScannerApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         updates.start { WorkManager.getInstance(this) }
+    }
+
+    companion object {
+        const val STAGING_DIR = "apk-staging"
     }
 }

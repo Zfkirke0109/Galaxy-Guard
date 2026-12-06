@@ -24,6 +24,25 @@
         <item quantity="one">%d indicator</item>
         <item quantity="other">%d indicators</item>
     </plurals>
+    <!-- A picked APK's signature check (issue 09.5). Digests are hexadecimal. The package name comes from the APK
+         and is inserted as plain text, only when the APK is signed and Android would accept the name. -->
+    <string name="apk_heading">App signature</string>
+    <string name="apk_verified_one">The signature is valid: the app\'s contents are unchanged since it was signed with the key whose certificate has this SHA-256 digest:</string>
+    <string name="apk_verified_several">The signature is valid: the app\'s contents are unchanged since it was signed with all of these keys together, listed by the SHA-256 digests of their certificates:</string>
+    <string name="apk_rotated">That key replaced these earlier keys, oldest first:</string>
+    <string name="apk_package">The app calls itself %1$s, version %2$d. Any app can use any name; only the signing key shows who published it.</string>
+    <string name="apk_package_unversioned">The app calls itself %1$s. Any app can use any name; only the signing key shows who published it.</string>
+    <string name="apk_package_invalid">The app gives a package name that Android does not accept.</string>
+    <string name="apk_not_safe">A valid signature shows who signed the app, not that it is safe.</string>
+    <string name="apk_unsigned">Not signed. Android would not install this file.</string>
+    <string name="apk_invalid">Not valid. Android would not install this file: its signature does not verify, or the file is damaged.</string>
+    <string name="apk_cancelled">Not checked. The check was stopped.</string>
+    <string name="apk_timed_out">Not checked. The check reached its time limit.</string>
+    <string name="apk_oversize">Not checked. Parts of this file are larger than the check accepts.</string>
+    <string name="apk_read_error">Not checked. The private copy could not be read.</string>
+    <string name="apk_not_finished">Not checked. The check did not finish.</string>
+    <string name="apk_not_copied">Not checked. There was not enough free storage for the private copy the check reads.</string>
+    <string name="apk_not_kept">The result of this check was not kept. Choose the file again to see it.</string>
     <!-- Installed apps (issue 08). Package and split names are inserted as plain text. -->
     <string name="apps_heading">Installed apps</string>
     <string name="check_apps">Check installed apps</string>

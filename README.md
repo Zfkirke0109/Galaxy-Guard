@@ -47,8 +47,8 @@ The build makes two channels of the app. The base channel, the default, checks o
 
 | Included now | Planned for release |
 |---|---|
-| Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation | Signature verification of installed apps, scoped rules and archive members |
-| Checks of installed apps' base and split APKs with their scope, a re-read on change, and a notice and consent before the first check; base and inventory channels | A Play Permissions Declaration for the inventory channel's `QUERY_ALL_PACKAGES` |
+| Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation. A picked APK's signature, checked with apksig on the bytes that were hashed, with its signers | Installed apps' signers on screen and in decisions, scoped rules and archive members |
+| Checks of installed apps' base and split APKs with their scope and the signers Android verified, a re-read on change, and a notice and consent before the first check; base and inventory channels | A Play Permissions Declaration for the inventory channel's `QUERY_ALL_PACKAGES` |
 | Attributed, pinned SQLite seed and normalized hash list, metadata-only candidate builder and read-only daily GitHub workflow | Protected publisher with production TUF keys and a production update host |
 | TUF-verified updates (tough), atomic activation, daily and manual checks with a status section, tested against a local signed feed | Third-party notices in the APK and device results on the S26 |
 | Host scanner, test corpus of harmless text, portable digest tests and metric calculator | Blinded evaluation, false-positive reporting and measured Android release claims |

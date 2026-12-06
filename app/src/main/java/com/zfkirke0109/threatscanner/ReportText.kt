@@ -6,13 +6,14 @@ import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import com.zfkirke0109.threatscanner.packages.ApkText
 
 /** Renders engine reports. The engine decides; this object only chooses localized words. */
 object ReportText {
     fun render(context: Context, state: ScreenState): String = when (state) {
         ScreenState.Ready -> context.getString(R.string.ready)
         ScreenState.Busy -> context.getString(R.string.busy)
-        is ScreenState.Done -> render(context, state.report)
+        is ScreenState.Done -> render(context, state.report) + (state.apk?.let { "\n\n" + ApkText.render(context, it) } ?: "")
     }
 
     fun render(context: Context, report: ScanReport): String {

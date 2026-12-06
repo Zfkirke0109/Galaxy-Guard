@@ -3,6 +3,7 @@ package com.zfkirke0109.threatscanner
 import android.app.Application
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
@@ -15,12 +16,16 @@ import com.zfkirke0109.threatscanner.data.StoreLookup
 import com.zfkirke0109.threatscanner.engine.DigestScanner
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
-import com.zfkirke0109.threatscanner.engine.report.ScanReport
+import com.zfkirke0109.threatscanner.packages.ApkIdentityInspector
+import com.zfkirke0109.threatscanner.packages.ApkStaging
+import com.zfkirke0109.threatscanner.packages.DocumentResult
+import com.zfkirke0109.threatscanner.packages.PickedFile
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 class ScanViewModel(private val app: Application, saved: SavedStateHandle) : AndroidViewModel(app) {
@@ -47,8 +52,11 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
             controller.reject(Reason.UNAVAILABLE)
             return
         }
-        val documents = DocumentReader(app.contentResolver, closer, StoreLookup { (app as ThreatScannerApp).evidence.store() })
-        controller.start { job -> documents.read(uri, job, DigestScanner.MAX_BYTES) }
+        val scanner = app as ThreatScannerApp
+        val documents = DocumentReader(app.contentResolver, closer, StoreLookup { scanner.evidence.store() }) { scanner.staging }
+        // The signature check must end before the controller's timeout, which would discard the scan's verdict too.
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS - SIGNATURE_MARGIN_MS)
+        controller.start { job -> documents.read(uri, job, DigestScanner.MAX_BYTES, deadline) }
     }
 
     fun cancel() = controller.cancel()
@@ -62,19 +70,24 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
 
     companion object {
         const val TIMEOUT_MS = 120_000L
+        /** The time between the end of a picked APK's signature check, at the latest, and the scan's timeout. */
+        const val SIGNATURE_MARGIN_MS = 10_000L
     }
 }
 
 /**
  * Reads one SAF document through the engine. Cancellation cancels the provider call and closes the stream
- * on a separate thread so a blocked read returns promptly.
+ * on a separate thread so a blocked read returns promptly. A document that starts like an APK is copied into
+ * [staging] as it is read, and its signature is checked on that copy, as Android on this phone would check it, by
+ * [deadline] (a [System.nanoTime] value) at the latest.
  */
 class DocumentReader(
     private val resolver: ContentResolver,
     private val closer: Executor,
     private val lookup: DocumentScan.Lookup,
+    private val staging: () -> ApkStaging,
 ) {
-    fun read(uri: Uri, job: ScanJob, maxBytes: Long): ScanReport {
+    fun read(uri: Uri, job: ScanJob, maxBytes: Long, deadline: Long): DocumentResult {
         val signal = CancellationSignal()
         val stream = AtomicReference<InputStream?>(null)
         job.onCancel {
@@ -90,7 +103,9 @@ class DocumentReader(
                 if (job.isCancelled) runCatching { stream.getAndSet(null)?.close() }
             }
         }
-        return DocumentScan.run(opener, lookup, { job.isCancelled }, maxBytes)
+        return PickedFile.check(opener, lookup, { job.isCancelled }, maxBytes, staging()) { file, cancelled ->
+            ApkIdentityInspector(Build.VERSION.SDK_INT, PickedFile.budget(deadline, System.nanoTime())).inspect(file, cancelled)
+        }
     }
 }
 
