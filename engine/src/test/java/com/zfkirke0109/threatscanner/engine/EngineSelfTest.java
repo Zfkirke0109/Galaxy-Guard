@@ -1,7 +1,9 @@
 package com.zfkirke0109.threatscanner.engine;
 
 import com.zfkirke0109.threatscanner.engine.identity.PackageIdentityTest;
+import com.zfkirke0109.threatscanner.engine.identity.PackageNamesTest;
 import com.zfkirke0109.threatscanner.engine.identity.SignerSetTest;
+import com.zfkirke0109.threatscanner.engine.policy.EvidencePolicyTableTest;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -21,6 +23,8 @@ public final class EngineSelfTest {
         ScanReportTest.class,
         SignerSetTest.class,
         PackageIdentityTest.class,
+        PackageNamesTest.class,
+        EvidencePolicyTableTest.class,
     };
 
     private EngineSelfTest() {}

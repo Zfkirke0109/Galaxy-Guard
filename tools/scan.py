@@ -67,10 +67,11 @@ def _check(digest, seed):
     with closing(sqlite3.connect(data.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         hit = db.execute("SELECT 1 FROM artifact_hash WHERE sha256=? AND source_id='echap' AND assessment='listed'",
                          (digest,)).fetchone() is not None
-    if digest == MARKER:
-        return "TEST_MARKER", "project-self-test", meta
+    # As the engine's EvidencePolicy decides for this evidence: a listing outweighs the marker, which stays evidence.
     if hit:
         return "SOURCE_LISTED", DATABASE_SOURCE, meta
+    if digest == MARKER:
+        return "TEST_MARKER", "project-self-test", meta
     return "NO_KNOWN_MATCH", None, meta
 
 
@@ -119,13 +120,13 @@ def scan_file(path, seed=SEED, limit=LIMIT):
                     "generation": SEED_GENERATION}
     except (ValueError, OSError, sqlite3.Error, KeyError) as error:
         return _stopped("DATABASE_UNAVAILABLE", progress.bytes_read, error)
-    if outcome == "TEST_MARKER":
-        evidence = [SELF_TEST_EVIDENCE]
-    elif outcome == "SOURCE_LISTED":
-        evidence = [{"source": DATABASE_SOURCE, "evidence_id": digest, "strength": "exact-hash",
-                     "category": "surveillance-associated"}]
-    else:
-        evidence = []
+    evidence = []
+    if outcome == "SOURCE_LISTED":
+        evidence.append({"source": DATABASE_SOURCE, "evidence_id": digest, "strength": "exact-hash",
+                         "category": "surveillance-associated"})
+    if digest == MARKER:
+        # The marker together with a listing is a disagreement: both sides are evidence, the listing first.
+        evidence.append(SELF_TEST_EVIDENCE)
     report = _report(REPORT_VERDICT[outcome], "COMPLETE", None, digest, progress.bytes_read, database, evidence)
     return {"coverage": "whole_file_hash", **_legacy(digest, outcome, evidence_source, meta), "report": report}
 

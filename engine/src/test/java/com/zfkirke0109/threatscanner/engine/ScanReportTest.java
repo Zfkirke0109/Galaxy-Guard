@@ -7,6 +7,7 @@ import static com.zfkirke0109.threatscanner.engine.Check.that;
 import com.zfkirke0109.threatscanner.engine.report.Coverage;
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity;
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan;
+import com.zfkirke0109.threatscanner.engine.report.Evidence;
 import com.zfkirke0109.threatscanner.engine.report.Reason;
 import com.zfkirke0109.threatscanner.engine.report.ScanReport;
 import com.zfkirke0109.threatscanner.engine.report.Verdict;
@@ -15,6 +16,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -22,6 +24,7 @@ public final class ScanReportTest {
     private static final DatabaseIdentity DB =
         new DatabaseIdentity("echap", "426156175adc84af7fbdd41486c046f9ecb40436", "2026-10-20T19:19:33Z", 3228, 1);
     private static final String ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    private static final String MARKER_TEXT = "Android Threat Scanner benign self-test v1\n";
 
     private static DocumentScan.Opener text(String value) {
         return () -> new ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8));
@@ -40,7 +43,7 @@ public final class ScanReportTest {
 
     public static void testCompleteVerdicts() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        ScanReport marker = run(text("Android Threat Scanner benign self-test v1\n"), calls, 1024);
+        ScanReport marker = run(text(MARKER_TEXT), calls, 1024);
         equal(Verdict.SELF_TEST, marker.verdict, "marker verdict");
         equal(Coverage.COMPLETE, marker.coverage, "marker coverage");
         equal(DigestScanner.SELF_TEST, marker.sha256, "marker digest");
@@ -58,6 +61,41 @@ public final class ScanReportTest {
         equal(null, clean.reason, "complete scans have no reason");
         that(clean.evidence.isEmpty(), "no evidence for no match");
         equal(DB, clean.database, "database identity is stamped");
+    }
+
+    /** Issue 10.1: the test marker listed by a source is a disagreement, not a self-test that hides the listing. */
+    public static void testAListedMarkerIsADisagreement() throws Exception {
+        ScanReport report = DocumentScan.run(text(MARKER_TEXT), listing(true, new AtomicInteger()), () -> false, 1024);
+        equal(Verdict.REVIEW, report.verdict, "a marker that a source lists is a review");
+        equal(List.of(new Evidence("echap", DigestScanner.SELF_TEST, Evidence.EXACT_HASH, "surveillance-associated"),
+                DocumentScan.SELF_TEST_EVIDENCE), report.evidence, "both sides, the source's record first");
+        equal(Coverage.COMPLETE, report.coverage, "a disagreement is still a complete scan");
+    }
+
+    /** Every source ID the evidence store accepts names its evidence, underscores included. */
+    public static void testASourceTheStoreAcceptsGetsItsVerdict() throws Exception {
+        DatabaseIdentity db = new DatabaseIdentity("lab_feed.v2", "r1", "2026-10-20T19:19:33Z", 1, 2);
+        ScanReport report = DocumentScan.run(text("abc"), digest -> new DocumentScan.LookupResult(true, db), () -> false, 3);
+        equal(Verdict.REVIEW, report.verdict, "a listing by that source is a review");
+        equal(List.of(new Evidence("lab_feed.v2", ABC, Evidence.EXACT_HASH, "surveillance-associated")), report.evidence,
+            "the listing names that source");
+        equal(db, report.database, "and the report names its database");
+    }
+
+    /** A database whose name is not a plain source ID stamps no verdict, listed or not: it fails closed. */
+    public static void testADatabaseThatCannotNameItselfGivesNoVerdict() throws Exception {
+        for (String name : List.of("", "Echap", "echap feed", "echap\nfeed", "echap\u202e", "-echap", "e".repeat(65))) {
+            DatabaseIdentity db = new DatabaseIdentity(name, "r1", "2026-10-20T19:19:33Z", 1, 1);
+            for (boolean listed : new boolean[] {true, false}) {
+                ScanReport report =
+                    DocumentScan.run(text("abc"), digest -> new DocumentScan.LookupResult(listed, db), () -> false, 3);
+                String label = "source " + name.length() + " chars, listed " + listed;
+                equal(Reason.DATABASE_UNAVAILABLE, report.reason, "no usable database: " + label);
+                equal(Verdict.NONE, report.verdict, "no verdict: " + label);
+                equal(null, report.sha256, "no digest without a verdict: " + label);
+                equal(null, report.database, "no database claim: " + label);
+            }
+        }
     }
 
     public static void testEachFailureHasItsOwnReasonAndNoDigest() throws Exception {

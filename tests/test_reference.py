@@ -2,10 +2,12 @@ import csv
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 import zipfile
 import xml.etree.ElementTree as ET
@@ -157,6 +159,19 @@ class ReportParityTests(unittest.TestCase):
                                            "count": 1, "generation": 1},
             "evidence": [{"source": "echap", "evidence_id": digest, "strength": "exact-hash",
                           "category": "surveillance-associated"}]})
+
+    def test_a_listed_marker_is_a_disagreement(self):
+        """Issue 10.1, as the engine decides it: both sides are evidence, the source's record first."""
+        fixture = ROOT / "fixtures/self-test.txt"
+        with tempfile.TemporaryDirectory() as tmp:
+            build_feed.build(csv_bytes(scan.MARKER), REV, DATE, Path(tmp) / "seed")
+            result = scan.scan_file(fixture, Path(tmp) / "seed")
+        self.assertEqual(result["outcome"], "SOURCE_LISTED")
+        self.assertEqual((result["report"]["verdict"], result["report"]["coverage"]), ("REVIEW", "COMPLETE"))
+        self.assertEqual(result["report"]["evidence"], [
+            {"source": "echap", "evidence_id": scan.MARKER, "strength": "exact-hash",
+             "category": "surveillance-associated"},
+            scan.SELF_TEST_EVIDENCE])
 
     def test_stopped_reads_have_their_own_reason(self):
         ordinary = ROOT / "fixtures/ordinary.txt"
@@ -726,6 +741,47 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(legacy.tag, "full-backup-content")
         self.assertFalse(legacy.findall("include"))
         self.assertEqual({e.get("domain") for e in legacy.findall("exclude") if e.get("path") == "."}, domains)
+
+
+class SourceHygieneTests(unittest.TestCase):
+    """No text file holds a character that hides or reorders text: bidirectional controls ("Trojan Source",
+    CVE-2021-42574), zero-width and tag characters, private-use or unassigned code points, and controls other than tab.
+    What a reviewer reads is then what compiles, and what a model reads. A test that needs one writes an escape."""
+    TEXT = {".java", ".kt", ".kts", ".py", ".md", ".json", ".xml", ".txt", ".yml", ".yaml", ".toml", ".properties",
+            ".pro", ".cfg", ".csv", ".sh"}
+    SKIP = {".git", ".gradle", ".kotlin", ".idea", "build", "__pycache__"}
+    HIDDEN = {"Cf", "Co", "Cn", "Cs", "Zl", "Zp"}
+
+    @classmethod
+    def hidden(cls, char):
+        category = unicodedata.category(char)
+        return category in cls.HIDDEN or (category == "Cc" and char != "\t")
+
+    def test_the_check_flags_what_hides_text(self):
+        flagged = (0x202E, 0x202A, 0x2066, 0x2069, 0x200B, 0x200D, 0x200E, 0x061C, 0xFEFF, 0x00AD, 0x2028, 0x2029,
+                   0xE0001, 0xE0041, 0x1B, 0x7F, 0x0D, 0xF8FF, 0x0378)
+        self.assertEqual([f"U+{code:04X}" for code in flagged if not self.hidden(chr(code))], [])
+        shown = (0x61, 0xC9, 0x2014, 0x20, 0x09, 0x1F916)
+        self.assertEqual([f"U+{code:04X}" for code in shown if self.hidden(chr(code))], [])
+        explicit = {"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
+        missed = [f"U+{code:04X}" for code in range(0x110000)
+                  if unicodedata.bidirectional(chr(code)) in explicit and not self.hidden(chr(code))]
+        self.assertEqual(missed, [], "every explicit bidirectional control is flagged")
+
+    def test_no_text_file_hides_text(self):
+        found = []
+        for folder, dirs, files in os.walk(ROOT):
+            dirs[:] = sorted(d for d in dirs if d not in self.SKIP)
+            for name in sorted(files):
+                path = Path(folder) / name
+                if path.suffix not in self.TEXT or path.is_symlink():
+                    continue
+                # Split at line feeds only: splitlines() would also split at U+2028, U+2029 and CR, hiding them.
+                for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+                    codes = sorted({f"U+{ord(c):04X}" for c in line if self.hidden(c)})
+                    if codes:
+                        found.append(f"{path.relative_to(ROOT)}:{number}: {', '.join(codes)}")
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":

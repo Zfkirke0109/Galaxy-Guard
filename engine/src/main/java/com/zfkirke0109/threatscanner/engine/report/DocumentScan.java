@@ -1,21 +1,32 @@
 package com.zfkirke0109.threatscanner.engine.report;
 
 import com.zfkirke0109.threatscanner.engine.DigestScanner;
+import com.zfkirke0109.threatscanner.engine.policy.Category;
+import com.zfkirke0109.threatscanner.engine.policy.Decision;
+import com.zfkirke0109.threatscanner.engine.policy.EvidencePolicy;
+import com.zfkirke0109.threatscanner.engine.policy.Kind;
+import com.zfkirke0109.threatscanner.engine.policy.Observation;
+import com.zfkirke0109.threatscanner.engine.policy.Subject;
 import java.io.FileNotFoundException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
  * Hashes one selected document and checks the whole-file digest. Maps every way a read can stop to its own
- * {@link Reason}. The lookup runs only after EOF within budget and without cancellation.
+ * {@link Reason}. The lookup runs only after EOF within budget and without cancellation. The verdict comes from
+ * {@link EvidencePolicy}, the table every verdict comes from.
  */
 public final class DocumentScan {
-    public static final Evidence SELF_TEST_EVIDENCE =
-        new Evidence("project-self-test", "self-test-v1", Evidence.EXACT_HASH, "test-marker");
+    /** The project's harmless test file, as evidence of its own: an exact file, never a threat. */
+    private static final Observation SELF_TEST_MARKER =
+        new Observation(Kind.EXACT_FILE, Category.TEST_MARKER, "project-self-test", "self-test-v1", "project", null);
+    public static final Evidence SELF_TEST_EVIDENCE = SELF_TEST_MARKER.toEvidence();
 
     private DocumentScan() {}
 
@@ -80,14 +91,21 @@ public final class DocumentScan {
             return ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null);
         }
         if (cancelled.getAsBoolean()) return ScanReport.incomplete(Reason.CANCELLED, bytes, hit.database);
-        if (DigestScanner.SELF_TEST.equals(digest)) {
-            return ScanReport.complete(Verdict.SELF_TEST, digest, bytes, hit.database, List.of(SELF_TEST_EVIDENCE));
+        Observation listing;
+        try {
+            // Checked whether or not the database lists the file: a database that cannot name itself as a source
+            // stamps no verdict at all.
+            listing = new Observation(Kind.EXACT_FILE, Category.SURVEILLANCE, hit.database.source, digest,
+                hit.database.source, null);
+        } catch (IllegalArgumentException ex) {
+            return ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null);
         }
-        if (hit.listed) {
-            Evidence listed = new Evidence(hit.database.source, digest, Evidence.EXACT_HASH, "surveillance-associated");
-            return ScanReport.complete(Verdict.REVIEW, digest, bytes, hit.database, List.of(listed));
-        }
-        return ScanReport.complete(Verdict.NO_KNOWN_MATCH, digest, bytes, hit.database, List.of());
+        List<Observation> observations = new ArrayList<>(2);
+        if (DigestScanner.SELF_TEST.equals(digest)) observations.add(SELF_TEST_MARKER);
+        if (hit.listed) observations.add(listing);
+        Decision decision =
+            EvidencePolicy.decide(Subject.file(digest), observations, Set.of(), List.of(), System.currentTimeMillis());
+        return ScanReport.complete(decision.verdict, digest, bytes, hit.database, decision.reportEvidence());
     }
 
     private static ScanReport stopped(Reason reason, Counting counted, BooleanSupplier cancelled) {

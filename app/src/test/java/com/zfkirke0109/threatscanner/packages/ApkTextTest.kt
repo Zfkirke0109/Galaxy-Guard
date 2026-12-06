@@ -79,7 +79,7 @@ class ApkTextTest {
 
     @Test fun aNameAndroidWouldRefuseIsNotShown() {
         val refused = listOf(
-            "org.example.‮evil", "org.example harmless", "org.example\nharmless", "harmless", "org.1example", "org._example",
+            "org.example.\u202eevil", "org.example harmless", "org.example\nharmless", "harmless", "org.1example", "org._example",
             "org.example-app", "org.exämple", "a".repeat(220) + ".bcd", ".", "..", "",
         )
         for (name in refused) {

@@ -2,6 +2,7 @@ package com.zfkirke0109.threatscanner.packages
 
 import android.content.Context
 import com.zfkirke0109.threatscanner.R
+import com.zfkirke0109.threatscanner.engine.identity.PackageNames
 import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
 import com.zfkirke0109.threatscanner.engine.report.Reason
 
@@ -45,7 +46,7 @@ object ApkText {
         val name = inspection.packageName
         if (name != null) {
             lines += when {
-                !isPackageName(name) -> context.getString(R.string.apk_package_invalid)
+                !PackageNames.isValid(name) -> context.getString(R.string.apk_package_invalid)
                 inspection.versionCode == null -> context.getString(R.string.apk_package_unversioned, name)
                 else -> context.getString(R.string.apk_package, name, inspection.versionCode)
             }
@@ -61,29 +62,4 @@ object ApkText {
         Reason.READ_ERROR -> R.string.apk_read_error
         else -> R.string.apk_not_finished
     }
-
-    /**
-     * Whether Android would accept [name] as an app's package name: AOSP's `FrameworkParsingPackageUtils.validateName`
-     * with a separator and a valid file name required, as for a package. Segments of ASCII letters, digits and
-     * underscores, each starting with a letter; at least one dot; at most 223 characters; not "." or "..".
-     */
-    internal fun isPackageName(name: String): Boolean {
-        if (name.isEmpty() || name.length > MAX_PACKAGE_NAME || name == "." || name == "..") return false
-        var separator = false
-        var front = true
-        for (c in name) {
-            when {
-                c in 'a'..'z' || c in 'A'..'Z' -> front = false
-                !front && (c in '0'..'9' || c == '_') -> Unit
-                c == '.' -> {
-                    separator = true
-                    front = true
-                }
-                else -> return false
-            }
-        }
-        return separator
-    }
-
-    private const val MAX_PACKAGE_NAME = 223
 }
