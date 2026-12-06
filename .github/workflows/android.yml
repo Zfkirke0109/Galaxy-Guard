@@ -15,6 +15,9 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
       - run: python3 tools/verify.py
+      # Issue 10.2: the shipped rule set must pass the schema the engine reads it with (tests/rule-vectors holds both).
+      - name: Check the shipped rule set
+        run: python3 tools/check_rules.py rules/rules.json
       - name: Check the TUF vectors and the signed feed against the python-tuf reference
         run: |
           python3 -m venv "$RUNNER_TEMP/tuf"

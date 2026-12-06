@@ -1,0 +1,19 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 1,
+  "rules": [
+    {
+      "id": "example-permission",
+      "version": 1,
+      "kind": "release",
+      "category": "pua",
+      "explanation": "Declares that it reads text messages.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "match": {
+        "package": "org.example.harmless",
+        "signers": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    }
+  ]
+}

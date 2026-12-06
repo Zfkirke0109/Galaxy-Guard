@@ -1,0 +1,1 @@
+rules[0].match.signers[1]: not after the one before: sorted and unique

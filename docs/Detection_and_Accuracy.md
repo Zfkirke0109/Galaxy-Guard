@@ -27,7 +27,7 @@ The starter ships the exact seed schema in `publisher/schema.sql`. The release s
 | Generation and activation | Monotonically increasing generation, schema, minimum reader version, canonical set digest, source set, review time. Store the active generation in the same local transaction as activation. |
 | Artifact evidence | Index on generation + SHA-256, then source and evidence ID. Store classification, first/last seen when known, validity period, reviewer decision and source revision. |
 | Package identity | Index on generation + package + digest of canonical signer set. Canonicalize the sorted, unique SHA-256 digests of DER certificates with an unambiguous versioned encoding. Store exact set, platform signature result, optional version bounds and rotation policy. |
-| Review rules | Stable ID, rule schema, required fields, supported artifact types, category, bounded predicates and explanation template. Ship only data read by an allowlisted interpreter. |
+| Review rules | Stable ID, rule schema, required fields, supported artifact types, category, bounded predicates and explanation template. Ship only data read by an allowlisted interpreter. The format is `ats-rules-v1` (`rules/README.md`), and its explanation is plain text shown as written. |
 | Withdrawals and exceptions | Source + evidence ID, revision, reason, reviewer, time and superseded entry. A local user exception has an explicit hash or package/signer/version scope and optional expiry. |
 | Scan evidence | Scan ID, engine/database versions, artifact/member scope, completed checks, reasons skipped, finding ID and strength. History is opt-in. Keep content, file paths and package inventory local. |
 

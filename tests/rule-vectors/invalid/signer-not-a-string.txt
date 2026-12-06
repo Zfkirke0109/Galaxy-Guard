@@ -1,0 +1,1 @@
+rules[0].match.signers[0]: not a lowercase SHA-256 digest

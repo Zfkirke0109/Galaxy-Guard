@@ -1,0 +1,1 @@
+rules[0].match: sha256 is missing

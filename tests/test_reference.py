@@ -743,6 +743,111 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual({e.get("domain") for e in legacy.findall("exclude") if e.get("path") == "."}, domains)
 
 
+class RuleCheckTests(unittest.TestCase):
+    """Issue 10.2: tools/check_rules.py reads ats-rules-v1 exactly as the engine's RuleSet does. Every vector in
+    tests/rule-vectors has a .txt beside it: the summary lines of a valid set, or the message refusing an invalid one.
+    RuleSetTest holds the engine to the same files."""
+    VECTORS = ROOT / "tests/rule-vectors"
+
+    @classmethod
+    def setUpClass(cls):
+        from tools import check_rules
+        cls.tool = check_rules
+
+    @staticmethod
+    def document(*rules):
+        return ('{"format":"ats-rules-v1","revision":1,"rules":[' + ",".join(rules) + "]}").encode()
+
+    @staticmethod
+    def rule(rule_id, match='{"permission":"android.permission.READ_SMS"}', kind="permission"):
+        return ('{"id":"%s","version":1,"kind":"%s","category":"pua","explanation":"An example rule.",'
+                '"source":"project-rules","group":"project-rules","match":%s}' % (rule_id, kind, match))
+
+    def vectors(self, folder):
+        """A folder's vectors: .json, or .bin for bytes that SourceHygieneTests allows in no text file."""
+        return sorted(p for p in (self.VECTORS / folder).iterdir() if p.suffix in (".json", ".bin"))
+
+    def refusal(self, data):
+        with self.assertRaises(self.tool.RuleError) as caught:
+            self.tool.read(data)
+        return str(caught.exception)
+
+    def test_the_shipped_rule_set_is_valid_and_empty(self):
+        shipped = self.tool.read((ROOT / "rules/rules.json").read_bytes())
+        self.assertEqual(shipped["rules"], [])
+        self.assertGreaterEqual(shipped["revision"], 1)
+
+    def test_valid_vectors_read_as_the_engine_reads_them(self):
+        paths = self.vectors("valid")
+        self.assertGreaterEqual(len(paths), 4)
+        for path in paths:
+            with self.subTest(path.name):
+                expected = path.with_suffix(".txt").read_text(encoding="ascii").splitlines()
+                self.assertEqual(self.tool.summaries(self.tool.read(path.read_bytes())), expected)
+
+    def test_invalid_vectors_are_refused_for_the_engines_reasons(self):
+        paths = self.vectors("invalid")
+        self.assertGreaterEqual(len(paths), 100)
+        for path in paths:
+            with self.subTest(path.name):
+                expected = path.with_suffix(".txt").read_text(encoding="ascii").splitlines()
+                self.assertEqual([self.refusal(path.read_bytes())], expected)
+
+    def test_only_bytes_a_text_file_cannot_hold_are_binary(self):
+        binary = sorted(self.VECTORS.rglob("*.bin"))
+        self.assertGreaterEqual(len(binary), 8)
+        for path in binary:
+            with self.subTest(path.name):
+                data = path.read_bytes()
+                try:
+                    text = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    continue
+                self.assertTrue(any(SourceHygieneTests.hidden(c) for c in text if c != "\n"),
+                                "a .bin vector that is clean text belongs in a .json file, where the check reads it")
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+        self.assertIn("*.bin binary", attributes, "git must not normalize line endings in a byte-level vector")
+
+    def test_bounds(self):
+        empty = self.document()
+        self.assertEqual(self.tool.read(empty + b" " * (self.tool.MAX_BYTES - len(empty)))["rules"], [])
+        self.assertEqual(self.refusal(empty + b" " * (self.tool.MAX_BYTES - len(empty) + 1)),
+                         "A rule set is at most 1048576 bytes")
+        self.assertEqual(self.refusal(b"[" * 1_000_000), "Not a valid rule set: nesting deeper than 6 at character 6")
+        rules = [self.rule(f"rule-{i}") for i in range(self.tool.MAX_RULES)]
+        self.assertEqual(len(self.tool.read(self.document(*rules))["rules"]), 2000)
+        self.assertIn("an array with more than 2000 items",
+                      self.refusal(self.document(*rules, self.rule("rule-2000"))))
+        self.assertIn("a number above 9223372036854775807",
+                      self.refusal(b'{"format":"ats-rules-v1","revision":' + b"9" * 5000 + b',"rules":[]}'))
+
+    def test_errors_name_the_path_not_the_value(self):
+        bad = self.rule("second", '{"sha256":"zzzz-not-a-digest"}', kind="exact-hash")
+        message = self.refusal(self.document(self.rule("first"), bad))
+        self.assertEqual(message, "rules[1].match.sha256: not a lowercase SHA-256 digest")
+
+    def test_the_command_reports_each_file(self):
+        tool = [sys.executable, str(ROOT / "tools/check_rules.py")]
+        ok = subprocess.run(tool + [str(ROOT / "rules/rules.json")], capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("rules.json: ats-rules-v1 revision 1, 0 rules", ok.stdout)
+        unknown_kind = self.VECTORS / "invalid/unknown-kind.json"
+        with tempfile.TemporaryDirectory() as folder:
+            large = Path(folder) / "large.json"
+            large.write_bytes(self.document() + b" " * self.tool.MAX_BYTES)
+            mixed = subprocess.run(tool + [str(unknown_kind), str(large), str(ROOT / "rules/rules.json")],
+                                   capture_output=True, text=True)
+        self.assertEqual(mixed.returncode, 1, "any refused file fails the command, wherever it is listed")
+        self.assertEqual(mixed.stdout.splitlines(), [
+            f"{unknown_kind}: rules[0].kind: not a kind this format has",
+            f"{large}: A rule set is at most 1048576 bytes",
+            f"{ROOT / 'rules/rules.json'}: ats-rules-v1 revision 1, 0 rules"])
+
+    def test_ci_checks_the_rule_set(self):
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 tools/check_rules.py rules/rules.json", workflow)
+
+
 class SourceHygieneTests(unittest.TestCase):
     """No text file holds a character that hides or reorders text: bidirectional controls ("Trojan Source",
     CVE-2021-42574), zero-width and tag characters, private-use or unassigned code points, and controls other than tab.

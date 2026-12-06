@@ -1,0 +1,24 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 1,
+  "rules": [
+    {
+      "id": "example-held",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "pua",
+      "explanation": "Held at review by its reviewer.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "match": {
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "review": {
+        "reviewer": "example-reviewer",
+        "group": "independent-lab",
+        "date": "2026-02-28",
+        "promotes": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+example-one-version:v1 release pua source=project-rules group=project-rules review=- expires=- match=max_version=12;min_version=12;package=org.example.harmless;signers=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc explanation=Only version 12.

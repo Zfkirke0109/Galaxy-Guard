@@ -1,0 +1,38 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 1,
+  "rules": [
+    {
+      "id": "example-from-version",
+      "version": 1,
+      "kind": "release",
+      "category": "malware",
+      "explanation": "From version 10 on.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "match": {
+        "package": "org.example.harmless",
+        "signers": [
+          "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "min_version": 10
+      }
+    },
+    {
+      "id": "example-to-version",
+      "version": 999999,
+      "kind": "release",
+      "category": "malware",
+      "explanation": "Up to the largest version code.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "match": {
+        "package": "org.example.harmless",
+        "signers": [
+          "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ],
+        "max_version": 9223372036854775807
+      }
+    }
+  ]
+}

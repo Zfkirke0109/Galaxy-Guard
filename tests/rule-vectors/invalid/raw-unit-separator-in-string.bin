@@ -1,0 +1,18 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 1,
+  "rules": [
+    {
+      "id": "example-permission",
+      "version": 1,
+      "kind": "permission",
+      "category": "pua",
+      "explanation": "Declaresthat it reads text messages.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "match": {
+        "permission": "android.permission.READ_SMS"
+      }
+    }
+  ]
+}

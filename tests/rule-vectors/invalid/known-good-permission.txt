@@ -1,0 +1,1 @@
+rules[0].category: only a release can be known good

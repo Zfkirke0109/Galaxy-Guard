@@ -10,37 +10,42 @@ import java.util.regex.Pattern;
  * Checks for the identifiers that sources and rules supply. They are data, shown and compared but never interpreted, so
  * they are kept to plain ASCII without spaces or control characters.
  */
-final class Ids {
+public final class Ids {
     /** Source, independence group and reviewer names: the evidence store's source IDs ({@code GenerationImporter}). */
     private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
     /** Evidence IDs: a digest, a rule ID or a record ID. */
     private static final Pattern EVIDENCE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+    /** Years 2000 to 2099 only, so that every reader agrees: java.time accepts year 0, Python's date does not. */
+    private static final Pattern DATE_FORM = Pattern.compile("20[0-9]{2}-[0-9]{2}-[0-9]{2}");
     private static final DateTimeFormatter DATE =
         DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
 
     private Ids() {}
 
-    static String name(String value, String what) {
+    public static String name(String value, String what) {
         if (value == null || !NAME.matcher(value).matches()) throw new IllegalArgumentException("Not a valid " + what);
         return value;
     }
 
-    static String evidenceId(String value) {
+    public static String evidenceId(String value) {
         if (value == null || !EVIDENCE_ID.matcher(value).matches()) {
             throw new IllegalArgumentException("Not a valid evidence ID");
         }
         return value;
     }
 
-    static String sha256(String value) {
+    public static String sha256(String value) {
         if (value == null || !SHA256.matcher(value).matches()) {
             throw new IllegalArgumentException("Not a lowercase SHA-256 digest");
         }
         return value;
     }
 
-    static String date(String value) {
+    public static String date(String value) {
+        if (value == null || !DATE_FORM.matcher(value).matches()) {
+            throw new IllegalArgumentException("Not an ISO date (yyyy-mm-dd)");
+        }
         try {
             LocalDate.parse(value, DATE);
             return value;

@@ -1,0 +1,2 @@
+example-from-version:v1 release malware source=project-rules group=project-rules review=- expires=- match=min_version=10;package=org.example.harmless;signers=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc explanation=From version 10 on.
+example-to-version:v999999 release malware source=project-rules group=project-rules review=- expires=- match=max_version=9223372036854775807;package=org.example.harmless;signers=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc explanation=Up to the largest version code.

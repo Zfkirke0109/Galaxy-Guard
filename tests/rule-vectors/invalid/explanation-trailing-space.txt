@@ -1,0 +1,1 @@
+rules[0].explanation: not plain text: printable ASCII, 1 to 512 characters, no space at either end

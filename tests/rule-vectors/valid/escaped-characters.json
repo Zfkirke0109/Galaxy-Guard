@@ -1,0 +1,18 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 1,
+  "rules": [
+    {
+      "id": "example\u002descaped",
+      "version": 1,
+      "kind": "package-name",
+      "category": "pua",
+      "expl\u0061nation": "Declares \"quoted\" text, a back\\slash and a slash\/.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "match": {
+        "package": "org.example\u002Eescaped"
+      }
+    }
+  ]
+}

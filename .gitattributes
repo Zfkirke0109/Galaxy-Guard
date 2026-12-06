@@ -4,3 +4,4 @@
 *.bat text eol=crlf
 *.sha256 text eol=lf
 fixtures/*.txt text eol=lf
+*.bin binary

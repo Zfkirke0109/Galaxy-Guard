@@ -32,5 +32,5 @@ public enum Category {
     public boolean isThreat() { return this == SURVEILLANCE || this == PUA || this == MALWARE; }
 
     /** Whether this category says the subject is harmful, not merely unwanted. */
-    boolean isHarmful() { return this == SURVEILLANCE || this == MALWARE; }
+    public boolean isHarmful() { return this == SURVEILLANCE || this == MALWARE; }
 }

@@ -1,0 +1,1 @@
+example-escaped:v1 package-name pua source=project-rules group=project-rules review=- expires=- match=package=org.example.escaped explanation=Declares "quoted" text, a back\slash and a slash/.

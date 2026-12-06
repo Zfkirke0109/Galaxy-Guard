@@ -1,0 +1,24 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 1,
+  "rules": [
+    {
+      "id": "example-permission",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "malware",
+      "explanation": "Declares that it reads text messages.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "match": {
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "review": {
+        "reviewer": "example-reviewer",
+        "group": "independent-lab",
+        "date": "2026-11-30",
+        "promotes": "true"
+      }
+    }
+  ]
+}
