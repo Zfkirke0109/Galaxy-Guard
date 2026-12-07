@@ -1,0 +1,16 @@
+# Two records from different independence groups, each promoted by the other's reviewer, are both confirmed.
+# Only exact-hash rules can match a file: it has no release, and its permissions and manifest were not read.
+case fixtures/ordinary.txt unlisted 1800000000000
+HIGH_CONFIDENCE flags=- rules=6
+evidence lab-b aaa-sighting:v3 exact-hash surveillance-associated review=- confirmed=no explanation=Seen with a monitoring app.
+evidence lab-b watch-1:v1 exact-hash surveillance-associated review=lab-a-reviewer/lab-a/2026-11-02/promotes confirmed=yes explanation=Uploads location in the background.
+evidence lab-a lab-77:v1 exact-hash malware review=lab-b-reviewer/lab-b/2026-11-03/promotes confirmed=yes explanation=Sends text messages without asking.
+case fixtures/ordinary.txt listed 1800000000000
+HIGH_CONFIDENCE flags=- rules=6
+evidence echap d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f exact-hash surveillance-associated review=- confirmed=no
+evidence lab-b aaa-sighting:v3 exact-hash surveillance-associated review=- confirmed=no explanation=Seen with a monitoring app.
+evidence lab-b watch-1:v1 exact-hash surveillance-associated review=lab-a-reviewer/lab-a/2026-11-02/promotes confirmed=yes explanation=Uploads location in the background.
+evidence lab-a lab-77:v1 exact-hash malware review=lab-b-reviewer/lab-b/2026-11-03/promotes confirmed=yes explanation=Sends text messages without asking.
+case fixtures/self-test.txt unlisted 1800000000000
+SELF_TEST flags=- rules=6
+evidence project-self-test self-test-v1 exact-hash test-marker review=- confirmed=no

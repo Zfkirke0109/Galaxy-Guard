@@ -26,7 +26,7 @@ object ReportText {
             when (report.verdict) {
                 Verdict.SELF_TEST -> context.getString(R.string.marker)
                 Verdict.REVIEW -> review(context, report)
-                Verdict.HIGH_CONFIDENCE -> context.getString(R.string.high_confidence)
+                Verdict.HIGH_CONFIDENCE -> highConfidence(context, report)
                 Verdict.NO_KNOWN_MATCH -> context.getString(R.string.no_match)
                 Verdict.NONE -> error("A complete report always has a verdict")
             },
@@ -44,7 +44,28 @@ object ReportText {
             context.resources.getQuantityString(R.plurals.indicator_count, db.count, db.count),
             db.revision,
             db.sourceDate,
+            report.rules?.let { context.getString(R.string.rules_checked, it) } ?: context.getString(R.string.rules_unchecked),
         )
+    }
+
+    /**
+     * Issue 10.4: high confidence names each category that an independent reviewer confirmed, the most serious first.
+     * The engine marks what was confirmed; this never works it out again.
+     */
+    private fun highConfidence(context: Context, report: ScanReport): String {
+        val sentences = mutableListOf(context.getString(R.string.high_confidence))
+        report.evidence.filter { it.confirmed }.map { Category.of(it.category) }.distinct().sortedBy(::seriousness)
+            .forEach { category -> confirmedText(category)?.let { sentences += context.getString(it) } }
+        sentences += context.getString(R.string.high_confidence_act)
+        return sentences.joinToString(" ")
+    }
+
+    /** What high confidence says about a confirmed category. Only harmful categories can be confirmed. */
+    @StringRes
+    private fun confirmedText(category: Category): Int? = when (category) {
+        Category.MALWARE -> R.string.confirmed_malware
+        Category.SURVEILLANCE -> R.string.confirmed_surveillance
+        Category.PUA, Category.KNOWN_GOOD, Category.TEST_MARKER -> null
     }
 
     /**
@@ -77,17 +98,26 @@ object ReportText {
 
     /**
      * One line per piece of evidence: what it says, how much it pins down, its source and its record. A record named by
-     * the file's own digest is not repeated, because the digest is shown with the result.
+     * the file's own digest is not repeated, because the digest is shown with the result. Issue 10.4: under it, indented,
+     * a rule's explanation and the record's review, and whether that review confirmed the result. Explanations and
+     * names are data, shown as written.
      */
-    fun evidenceLines(context: Context, report: ScanReport): List<String> = report.evidence.map { e ->
+    fun evidenceLines(context: Context, report: ScanReport): List<String> = report.evidence.flatMap { e ->
         val category = context.getString(categoryText(Category.of(e.category)))
         val strength = context.getString(strengthText(Kind.of(e.strength)))
-        if (e.evidenceId == report.sha256) {
+        val line = if (e.evidenceId == report.sha256) {
             context.getString(R.string.evidence_line, category, strength, e.source)
         } else {
             context.getString(R.string.evidence_line_record, category, strength, e.source, e.evidenceId)
         }
+        val review = e.review?.let { r ->
+            context.getString(if (e.confirmed) R.string.evidence_confirmed else R.string.evidence_reviewed, r.reviewer, r.independenceGroup, r.date)
+        }
+        listOf(line) + listOfNotNull(e.explanation?.let { context.getString(R.string.evidence_explanation, it) }, review).map { INDENT + it }
     }
+
+    /** How far a piece of evidence's explanation and review are indented under it. */
+    private const val INDENT = "  "
 
     /** Whatever else the decision says, one line each. A disagreement is said in the headline instead. */
     fun notes(context: Context, report: ScanReport): List<String> = report.flags.mapNotNull { flag ->

@@ -1,0 +1,54 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 4,
+  "rules": [
+    {
+      "id": "store-12",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "pua",
+      "explanation": "Installs other apps without asking.",
+      "source": "store",
+      "group": "store",
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    },
+    {
+      "id": "lab-77",
+      "version": 2,
+      "kind": "exact-hash",
+      "category": "malware",
+      "explanation": "Sends text messages without asking.",
+      "source": "lab",
+      "group": "lab",
+      "review": {
+        "reviewer": "lab-reviewer",
+        "group": "independent-lab",
+        "date": "2026-11-30",
+        "promotes": true
+      },
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    },
+    {
+      "id": "lab-marker",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "malware",
+      "explanation": "A record that disagrees with the project's marker.",
+      "source": "lab",
+      "group": "lab",
+      "review": {
+        "reviewer": "lab-reviewer",
+        "group": "independent-lab",
+        "date": "2026-11-30",
+        "promotes": true
+      },
+      "match": {
+        "sha256": "67dab3537b6f269fb8029636396f76ccfb0743f25ab7cde350e1b0d52ebacb07"
+      }
+    }
+  ]
+}

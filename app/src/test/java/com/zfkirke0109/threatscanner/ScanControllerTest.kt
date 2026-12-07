@@ -3,6 +3,7 @@ package com.zfkirke0109.threatscanner
 import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
 import com.zfkirke0109.threatscanner.engine.identity.SignerSet
 import com.zfkirke0109.threatscanner.engine.policy.Decision
+import com.zfkirke0109.threatscanner.engine.policy.Review
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Evidence
@@ -127,6 +128,72 @@ class ScanControllerTest {
             c.start { DocumentResult(report) }
             worker.runNext(); ui.drain()
             assertEquals(ScreenState.Done(report), controller().state)
+        }
+    }
+
+    /** Issue 10.4: a rule's explanation, each review, what was confirmed and the rule set checked are kept. */
+    @Test fun processDeathKeepsEvidenceReviewsAndTheRuleSet() {
+        val listing = Evidence("echap", digest, Evidence.EXACT_HASH, "surveillance-associated")
+        val confirmed = Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", "Sends text messages without asking.",
+            Review("lab-reviewer", "independent-lab", "2026-11-30", true), true)
+        val held = Evidence("lab", "lab-12:v1", Evidence.EXACT_HASH, "malware", null,
+            Review("lab-reviewer", "independent-lab", "2026-11-30", false), false)
+        val high = ScanReport.complete(Verdict.HIGH_CONFIDENCE, digest, 69, db, listOf(listing, confirmed), emptySet(), 7L)
+        val review = ScanReport.complete(Verdict.REVIEW, digest, 69, db, listOf(held), emptySet(), 1L)
+        for (report in listOf(high, review)) {
+            val c = controller()
+            c.start { DocumentResult(report) }
+            worker.runNext(); ui.drain()
+            assertEquals(ScreenState.Done(report), controller().state)
+        }
+    }
+
+    /** State saved before issue 10.4 has four fields per piece of evidence and no rule set: it was checked against none. */
+    @Test fun stateSavedBeforeRulesRestoresWithoutThem() {
+        val listed = ScanReport.complete(Verdict.REVIEW, digest, 69, db,
+            listOf(Evidence("echap", digest, Evidence.EXACT_HASH, "surveillance-associated")))
+        val c = controller()
+        c.start { DocumentResult(listed) }
+        worker.runNext(); ui.drain()
+        val sep = Char(31).toString()
+        store.map["report.evidence"] = ArrayList((store.map["report.evidence"] as List<*>).map { "$it".split(sep).take(4).joinToString(sep) })
+        store.map.remove("report.rules")
+        assertEquals(ScreenState.Done(listed), controller().state)
+    }
+
+    /** Saved evidence and rule sets are read back as strictly as the engine writes them. */
+    @Test fun savedReviewsTheEngineCannotHaveWrittenFallBackToReady() {
+        val confirmed = Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", "Sends text messages without asking.",
+            Review("lab-reviewer", "independent-lab", "2026-11-30", true), true)
+        val high = ScanReport.complete(Verdict.HIGH_CONFIDENCE, digest, 69, db, listOf(confirmed), emptySet(), 7L)
+        val sep = Char(31).toString()
+        fun fields(m: MutableMap<String, Any?>, change: (MutableList<String>) -> Unit) {
+            m["report.evidence"] = ArrayList((m["report.evidence"] as List<*>).map { "$it".split(sep).toMutableList().also(change).joinToString(sep) })
+        }
+        val corruptions = listOf<(MutableMap<String, Any?>) -> Unit>(
+            { m -> fields(m) { it[8] = "yes" } },                   // promotes is true or false
+            { m -> fields(m) { it[8] = "false" } },                 // confirmed needs a review that promotes
+            { m -> fields(m) { it[9] = "maybe" } },
+            { m -> fields(m) { it[4] = "Two" + Char(10) + "lines." } }, // an explanation is one line of printable ASCII
+            { m -> fields(m) { it[7] = "2026-02-30" } },            // a review's date exists
+            { m -> fields(m) { it.removeAt(9) } },                  // ten fields, or the four of older state
+            { m -> fields(m) { it[5] = ""; it[6] = ""; it[7] = ""; it[8] = "" } }, // confirmed without a review
+            { it["report.rules"] = 0L },
+            { it["report.rules"] = "7" },
+            { it["report.verdict"] = "REVIEW" },                    // confirmed evidence is high confidence
+        )
+        val held = ScanReport.complete(Verdict.REVIEW, digest, 69, db, listOf(Evidence("lab", "lab-12:v1", Evidence.EXACT_HASH, "malware",
+            null, Review("lab-reviewer", "independent-lab", "2026-11-30", false), false)), emptySet(), 1L)
+        // A review that holds, and evidence it did not confirm, are written "false", exactly.
+        val strict = listOf<(MutableMap<String, Any?>) -> Unit>({ m -> fields(m) { it[8] = "False" } }, { m -> fields(m) { it[9] = "FALSE" } })
+        for ((n, corrupt) in (corruptions.map { high to it } + strict.map { held to it }).withIndex()) {
+            val (report, change) = corrupt
+            val c = controller()
+            c.start { DocumentResult(report) }
+            worker.runNext(); ui.drain()
+            assertEquals(ScreenState.Done(report), controller().state)
+            change(store.map)
+            assertEquals("corruption $n", ScreenState.Ready, controller().state)
         }
     }
 

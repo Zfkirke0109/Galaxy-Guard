@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 /**
  * Issue 10.1: the one table every verdict comes from (docs/Execution_Plan.md, issue 10). In order:
@@ -19,7 +20,8 @@ import java.util.TreeSet;
  * a review, with both sides as evidence.</li>
  * <li>Without threat evidence: self-test if the marker matched, otherwise no known match.</li>
  * <li>High confidence needs, without disagreement, an exact file or a release labelled surveillance or malware whose
- * review promotes it, by a reviewer outside the observation's independence group.</li>
+ * review promotes it, by a reviewer outside the observation's independence group. The decision names that evidence as
+ * confirmed (issue 10.4).</li>
  * <li>Any other threat evidence is a review.</li>
  * </ol>
  * The user's exception that covers all threat evidence marks the decision and changes nothing else. The table reads
@@ -38,7 +40,8 @@ public final class EvidencePolicy {
             .comparing((Review r) -> r.reviewer)
             .thenComparing(r -> r.independenceGroup)
             .thenComparing(r -> r.date)
-            .thenComparing(r -> r.promotes)));
+            .thenComparing(r -> r.promotes)))
+        .thenComparing(o -> o.explanation, Comparator.nullsFirst(Comparator.<String>naturalOrder()));
 
     private EvidencePolicy() {}
 
@@ -79,10 +82,12 @@ public final class EvidencePolicy {
         if (disagreement) flags.add(Decision.Flag.DISAGREEMENT);
 
         if (threats.isEmpty()) {
-            if (!markers.isEmpty()) return new Decision(Verdict.SELF_TEST, List.copyOf(markers), setAside, flags);
-            return new Decision(Verdict.NO_KNOWN_MATCH, List.of(), setAside, flags);
+            if (!markers.isEmpty()) return new Decision(Verdict.SELF_TEST, List.copyOf(markers), List.of(), setAside, flags);
+            return new Decision(Verdict.NO_KNOWN_MATCH, List.of(), List.of(), setAside, flags);
         }
-        boolean high = !disagreement && threats.stream().anyMatch(EvidencePolicy::promotes);
+        List<Observation> confirmed = disagreement ? List.of()
+            : threats.stream().filter(EvidencePolicy::promotes).collect(Collectors.toList());
+        boolean high = !confirmed.isEmpty();
         List<Observation> evidence = new ArrayList<>(threats);
         if (disagreement) {
             evidence.addAll(knownGood);
@@ -94,7 +99,7 @@ public final class EvidencePolicy {
                 break;
             }
         }
-        return new Decision(high ? Verdict.HIGH_CONFIDENCE : Verdict.REVIEW, evidence, setAside, flags);
+        return new Decision(high ? Verdict.HIGH_CONFIDENCE : Verdict.REVIEW, evidence, confirmed, setAside, flags);
     }
 
     private static boolean withdrawn(Observation observation, Set<Withdrawal> withdrawals) {

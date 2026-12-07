@@ -186,6 +186,35 @@ if (providers.gradleProperty("tufBridge").orNull != "off") {
 }
 
 /**
+ * Issue 10.4: the project's rule set, rules/rules.json, as rules/rules.json in the app's assets, where BundledRules
+ * reads it. The engine's tests and tools/check_rules.py check the same file.
+ */
+abstract class RuleSetAssets : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val ruleSet: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val out = assets.get().asFile
+        out.deleteRecursively()
+        ruleSet.get().asFile.copyTo(out.resolve("rules/rules.json"))
+    }
+}
+
+val ruleSetAssets = tasks.register<RuleSetAssets>("ruleSetAssets") {
+    description = "Adds the project's rule set to the app's assets."
+    ruleSet.set(rootProject.file("rules/rules.json"))
+    assets.set(layout.buildDirectory.dir("generated/ruleSet/assets"))
+}
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(ruleSetAssets, RuleSetAssets::assets)
+}
+
+/**
  * Issue 07: the update path. -PupdateRepository=<https directory URL> and -PupdateRoot=<root.json> put
  * update/repository.txt and update/root.json in the app's assets, where UpdateConfig reads them. Without both, the
  * app has no update path and scans with the bundled data. The production host and root keys are the maintainer's;

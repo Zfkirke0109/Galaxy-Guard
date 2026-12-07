@@ -16,6 +16,10 @@ public final class Ids {
     /** Evidence IDs: a digest, a rule ID or a record ID. */
     private static final Pattern EVIDENCE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+    /** Plain text for a reader: printable ASCII, so no control, format or look-alike characters. */
+    private static final Pattern TEXT = Pattern.compile("[ -~]{1,512}");
+    /** The longest explanation a rule can give. */
+    public static final int MAX_EXPLANATION = 512;
     /** Years 2000 to 2099 only, so that every reader agrees: java.time accepts year 0, Python's date does not. */
     private static final Pattern DATE_FORM = Pattern.compile("20[0-9]{2}-[0-9]{2}-[0-9]{2}");
     private static final DateTimeFormatter DATE =
@@ -38,6 +42,15 @@ public final class Ids {
     public static String sha256(String value) {
         if (value == null || !SHA256.matcher(value).matches()) {
             throw new IllegalArgumentException("Not a lowercase SHA-256 digest");
+        }
+        return value;
+    }
+
+    /** A rule's explanation: printable ASCII, 1 to 512 characters, with no space at either end. */
+    public static String explanation(String value) {
+        if (value == null || !TEXT.matcher(value).matches() || value.charAt(0) == ' '
+                || value.charAt(value.length() - 1) == ' ') {
+            throw new IllegalArgumentException("Not plain text: printable ASCII, 1 to " + MAX_EXPLANATION + " characters");
         }
         return value;
     }

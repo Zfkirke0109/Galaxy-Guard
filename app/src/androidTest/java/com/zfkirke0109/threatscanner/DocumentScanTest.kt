@@ -8,6 +8,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zfkirke0109.threatscanner.FixtureProvider.Script
+import com.zfkirke0109.threatscanner.data.BundledRules
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
@@ -119,7 +120,8 @@ class DocumentScanTest {
         val closer = Executors.newSingleThreadExecutor()
         try {
             val staging = ApkStaging(File(context.cacheDir, "apk-staging-test"))
-            val reader = DocumentReader(context.contentResolver, closer, { error("lookup after an oversize read") }) { staging }
+            val reader = DocumentReader(context.contentResolver, closer, { error("lookup after an oversize read") },
+                { BundledRules.read(context.assets) }) { staging }
             val result = reader.read(FixtureProvider.uri(context, "large"), ScanJob(1), maxBytes = 1024, deadline = System.nanoTime() + 60_000_000_000)
             val report = result.report
             assertNull(result.apk)

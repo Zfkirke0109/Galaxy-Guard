@@ -17,8 +17,15 @@
     <string name="oversize">This file exceeds the 256 MiB scan limit. Coverage is incomplete.</string>
     <string name="marker">Harmless project self-test marker recognized.</string>
     <string name="no_match">No known match in this database. The whole-file hash was checked. Other threats may be present.</string>
-    <string name="high_confidence">High-confidence finding from independently reviewed evidence. Review the details before acting.</string>
-    <string name="details">%1$s\n\nSHA-256\n%2$s\n\nCoverage: whole file, %3$s read\nDatabase checked: Échap · %4$s\nSource revision: %5$s\nSource commit date: %6$s</string>
+    <!-- Issue 10.4: high confidence names each category an independent reviewer confirmed, the most serious first. -->
+    <string name="high_confidence">High-confidence finding.</string>
+    <string name="confirmed_malware">A source labels it malware, and an independent reviewer confirmed that label.</string>
+    <string name="confirmed_surveillance">A source associates it with surveillance apps (stalkerware or watchware), and an independent reviewer confirmed that association.</string>
+    <string name="high_confidence_act">Review the details before acting.</string>
+    <string name="details">%1$s\n\nSHA-256\n%2$s\n\nCoverage: whole file, %3$s read\nDatabase checked: Échap · %4$s\nSource revision: %5$s\nSource commit date: %6$s\n%7$s</string>
+    <!-- The revision of the project's rule set (rules/rules.json) a result was checked against. -->
+    <string name="rules_checked">Project rules: revision %1$d</string>
+    <string name="rules_unchecked">Project rules: not checked</string>
     <plurals name="indicator_count">
         <item quantity="one">%d indicator</item>
         <item quantity="other">%d indicators</item>
@@ -34,6 +41,11 @@
     <string name="evidence">Evidence</string>
     <string name="evidence_line">%1$s · %2$s · from %3$s</string>
     <string name="evidence_line_record">%1$s · %2$s · from %3$s · record %4$s</string>
+    <!-- Issue 10.4: under a piece of evidence, a rule's explanation, inserted as plain text, and its review: the
+         reviewer, the reviewer's independence group and the date, and whether the review confirmed the result. -->
+    <string name="evidence_explanation">The rule says: %1$s</string>
+    <string name="evidence_confirmed">Confirmed by %1$s (%2$s) on %3$s, independently of its source.</string>
+    <string name="evidence_reviewed">Reviewed by %1$s (%2$s) on %3$s, without confirming this result.</string>
     <string name="category_test_marker">Project self-test marker</string>
     <string name="category_known_good">Known-good release</string>
     <string name="category_surveillance">Surveillance-associated</string>

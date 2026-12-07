@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.zfkirke0109.threatscanner.data.AppEvidence
+import com.zfkirke0109.threatscanner.data.BundledRules
 import com.zfkirke0109.threatscanner.packages.ApkStaging
 import com.zfkirke0109.threatscanner.updates.AppUpdates
 import com.zfkirke0109.threatscanner.updates.UpdateConfig
@@ -16,6 +17,12 @@ import java.io.File
  */
 class ThreatScannerApp : Application(), Configuration.Provider {
     val evidence by lazy { AppEvidence(this) }
+
+    /**
+     * Issue 10.4: the project's rule set from the APK, read once on first use, which is on a reader thread. A read
+     * that fails is tried again at the next use, and the scan that needed it stamps no verdict.
+     */
+    val rules by lazy { BundledRules.read(assets) }
 
     /**
      * Private copies of picked APKs (issue 09.5), in the cache directory: never backed up, and Android may reclaim it.

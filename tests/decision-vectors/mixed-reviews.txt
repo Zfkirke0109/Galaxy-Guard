@@ -1,0 +1,13 @@
+# High confidence marks only the record whose review confirmed it. Beside it, a review that holds and a review
+# from the record's own independence group stay reviews that confirmed nothing, and a listing stays unreviewed.
+case fixtures/ordinary.txt unlisted 1800000000000
+HIGH_CONFIDENCE flags=- rules=7
+evidence vendor-a vendor-sighting:v1 exact-hash surveillance-associated review=vendor-a-qa/vendor-a/2026-10-01/promotes confirmed=no explanation=Seen with a monitoring app.
+evidence lab lab-12:v1 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/holds confirmed=no explanation=Reads messages from other apps.
+evidence lab lab-77:v2 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=yes explanation=Sends text messages without asking.
+case fixtures/ordinary.txt listed 1800000000000
+HIGH_CONFIDENCE flags=- rules=7
+evidence echap d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f exact-hash surveillance-associated review=- confirmed=no
+evidence vendor-a vendor-sighting:v1 exact-hash surveillance-associated review=vendor-a-qa/vendor-a/2026-10-01/promotes confirmed=no explanation=Seen with a monitoring app.
+evidence lab lab-12:v1 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/holds confirmed=no explanation=Reads messages from other apps.
+evidence lab lab-77:v2 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=yes explanation=Sends text messages without asking.

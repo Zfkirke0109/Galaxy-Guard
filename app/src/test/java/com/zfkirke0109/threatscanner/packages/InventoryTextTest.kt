@@ -2,6 +2,7 @@ package com.zfkirke0109.threatscanner.packages
 
 import com.zfkirke0109.threatscanner.data.Snapshots.digest
 import com.zfkirke0109.threatscanner.engine.policy.Decision
+import com.zfkirke0109.threatscanner.engine.policy.Review
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.Evidence
 import com.zfkirke0109.threatscanner.engine.report.PackageReport
@@ -125,13 +126,15 @@ class InventoryTextTest {
     @Test
     fun aFindingSaysWhatItsEvidenceIsAndWhetherItsSourcesDisagree() {
         val lab = Evidence("lab", "lab-77", Evidence.EXACT_HASH, "malware")
+        val confirmed = Evidence("lab", "lab-77", Evidence.EXACT_HASH, "malware", null,
+            Review("lab-reviewer", "independent-lab", "2026-11-30", true), true)
         val store = Evidence("store", "store-12", Evidence.EXACT_HASH, "pua")
         val reports = listOf(
             PackageReport.of(snapshot("org.example.both", 2), listOf(
                 ScanReport.complete(Verdict.REVIEW, digest(1), 10, db, listOf(lab, store), EnumSet.of(Decision.Flag.DISAGREEMENT)),
             )),
             PackageReport.of(snapshot("org.example.known", 3), listOf(
-                ScanReport.complete(Verdict.HIGH_CONFIDENCE, digest(2), 10, db, listOf(lab), EnumSet.of(Decision.Flag.EXCEPTED)),
+                ScanReport.complete(Verdict.HIGH_CONFIDENCE, digest(2), 10, db, listOf(confirmed), EnumSet.of(Decision.Flag.EXCEPTED)),
             )),
             PackageReport.of(snapshot("org.example.ads", 4), listOf(ScanReport.complete(Verdict.REVIEW, digest(3), 10, db, listOf(store)))),
         )
@@ -147,6 +150,7 @@ class InventoryTextTest {
 
             High confidence: org.example.known, version 3, base APK.
             Malware · exact file hash · from lab · record lab-77
+              Confirmed by lab-reviewer (independent-lab) on 2026-11-30, independently of its source.
             An exception you set covers this evidence. It does not change the result.
             SHA-256 ${digest(2)}
 

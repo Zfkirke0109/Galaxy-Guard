@@ -272,8 +272,9 @@ public final class RuleSetTest {
         Rule rule = set.rules.get(0);
         Check.equal("An example rule.", rule.explanation, "the explanation is kept as written");
         Check.equal(List.of(new Observation(Kind.RELEASE, Category.MALWARE, "lab-feed", "example-rule:v3", "lab_feed",
-            new Review("example-reviewer", "independent-lab", "2026-11-30", true))), set.match(Facts.of(APK), NOW),
-            "the rule's own kind, category, source, group and review, with its ID and version as evidence");
+            new Review("example-reviewer", "independent-lab", "2026-11-30", true), "An example rule.")),
+            set.match(Facts.of(APK), NOW),
+            "the rule's own kind, category, source, group, review and explanation, with its ID and version as evidence");
     }
 
     /** A rule cannot claim what the table ignores: no review on weak kinds, no promotion of PUA or known good. */

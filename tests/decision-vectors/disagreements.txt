@@ -1,0 +1,20 @@
+# Potentially unwanted against harmful, or a threat against the project's marker, is a disagreement: a review
+# with both sides as evidence. Nothing is confirmed, however it was reviewed, and each review is still shown.
+case fixtures/ordinary.txt unlisted 1800000000000
+REVIEW flags=DISAGREEMENT rules=4
+evidence store store-12:v1 exact-hash pua review=- confirmed=no explanation=Installs other apps without asking.
+evidence lab lab-77:v2 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=no explanation=Sends text messages without asking.
+case fixtures/ordinary.txt listed 1800000000000
+REVIEW flags=DISAGREEMENT rules=4
+evidence echap d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f exact-hash surveillance-associated review=- confirmed=no
+evidence store store-12:v1 exact-hash pua review=- confirmed=no explanation=Installs other apps without asking.
+evidence lab lab-77:v2 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=no explanation=Sends text messages without asking.
+case fixtures/self-test.txt unlisted 1800000000000
+REVIEW flags=DISAGREEMENT rules=4
+evidence lab lab-marker:v1 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=no explanation=A record that disagrees with the project's marker.
+evidence project-self-test self-test-v1 exact-hash test-marker review=- confirmed=no
+case fixtures/self-test.txt listed 1800000000000
+REVIEW flags=DISAGREEMENT rules=4
+evidence echap 67dab3537b6f269fb8029636396f76ccfb0743f25ab7cde350e1b0d52ebacb07 exact-hash surveillance-associated review=- confirmed=no
+evidence lab lab-marker:v1 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=no explanation=A record that disagrees with the project's marker.
+evidence project-self-test self-test-v1 exact-hash test-marker review=- confirmed=no

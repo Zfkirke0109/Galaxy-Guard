@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Issue 10.1: every verdict comes from one decision table (docs/Execution_Plan.md, issue 10). Each test is a row or a
@@ -51,6 +52,51 @@ public final class EvidencePolicyTableTest {
 
     static Observation knownGood() {
         return new Observation(Kind.RELEASE, Category.KNOWN_GOOD, "project-rules", "known-good-harmless", "vetted-releases", null);
+    }
+
+    /**
+     * Issue 10.4: a high-confidence decision names the evidence whose independent review promoted it, and only that
+     * evidence, so that a result can say which category was confirmed. Its report carries each review.
+     */
+    public static void testHighConfidenceNamesTheEvidenceAReviewerPromoted() {
+        Observation lab = exact("lab", "lab-feed", Category.MALWARE, PROMOTES);
+        Observation sms = rule(Kind.PERMISSION, Category.MALWARE, "watch-sms:v1", null);
+        Decision decision = decide(FILE, lab, echap(), sms);
+        verdict(Verdict.HIGH_CONFIDENCE, decision, "an independent review promotes the lab's record");
+        Check.equal(List.of(lab), decision.confirmed, "the promoted record is what is confirmed");
+        List<Evidence> evidence = decision.reportEvidence();
+        Check.equal(List.of("echap", "lab", "project-rules"), evidence.stream().map(e -> e.source).collect(Collectors.toList()),
+            "evidence in the table's order");
+        Check.equal(List.of(false, true, false), evidence.stream().map(e -> e.confirmed).collect(Collectors.toList()),
+            "only the promoted record is confirmed");
+        Check.equal(PROMOTES, evidence.get(1).review, "and the report carries its review");
+
+        Decision disputed = decide(FILE, lab, marker());
+        verdict(Verdict.REVIEW, disputed, "a disagreement is a review, however the record was reviewed");
+        Check.equal(List.of(), disputed.confirmed, "so nothing is confirmed");
+        Check.equal(PROMOTES, disputed.reportEvidence().get(0).review, "though the review is still shown");
+        Check.that(!disputed.reportEvidence().get(0).confirmed, "as a review that confirmed nothing");
+
+        Decision ownGroup = decide(FILE, exact("lab", "independent-lab", Category.MALWARE, PROMOTES));
+        verdict(Verdict.REVIEW, ownGroup, "a review from the record's own group promotes nothing");
+        Check.equal(List.of(), ownGroup.confirmed, "and confirms nothing");
+    }
+
+    /** Two rules that differ only in their explanations are two pieces of evidence, whatever their order. */
+    public static void testObservationsThatDifferOnlyInExplanationAreBothKept() throws Exception {
+        Observation first = new Observation(Kind.EXACT_FILE, Category.PUA, "project-rules", "adware:v1", "project-rules", null,
+            "Shows ads over other apps.");
+        Observation second = new Observation(Kind.EXACT_FILE, Category.PUA, "project-rules", "adware:v1", "project-rules", null,
+            "Shows ads on the lock screen.");
+        Decision forward = decide(FILE, first, second);
+        Check.equal(2, forward.evidence.size(), "both are kept");
+        Check.equal(forward, decide(FILE, second, first), "in the same order either way");
+        Check.that(!first.equals(second) && !first.equals(rule(Kind.EXACT_FILE, Category.PUA, "adware:v1", null)),
+            "an explanation is part of the observation");
+        for (String explanation : List.of("", " Padded.", "Two\nlines.", "x".repeat(513))) {
+            Check.fails(IllegalArgumentException.class, () -> new Observation(Kind.EXACT_FILE, Category.PUA, "project-rules",
+                "adware:v1", "project-rules", null, explanation));
+        }
     }
 
     static Decision decide(Subject subject, Observation... observations) {

@@ -8,6 +8,8 @@ import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import com.zfkirke0109.threatscanner.engine.rules.RuleFormatException
+import com.zfkirke0109.threatscanner.engine.rules.RuleSet
 import com.zfkirke0109.threatscanner.packages.TestApks.PACKAGE
 import java.io.File
 import java.io.IOException
@@ -39,6 +41,7 @@ class PickedFileTest {
     private val staging get() = ApkStaging(stagingDir, usableSpace = { 64L shl 30 })
     private val db = DatabaseIdentity("echap", "426156175adc84af7fbdd41486c046f9ecb40436", "2026-10-20T19:19:33Z", 3228, 1)
     private val lookup = DocumentScan.Lookup { DocumentScan.LookupResult(false, db) }
+    private val noRules = RuleSet.parse("""{"format":"ats-rules-v1","revision":1,"rules":[]}""".toByteArray())
     private val inspector = ApkIdentityInspector(ANDROID_17)
 
     private fun signed(name: String, vararg keys: TestApks.Key) =
@@ -58,8 +61,37 @@ class PickedFileTest {
         staging: ApkStaging = this.staging,
         cancelled: () -> Boolean = { false },
         maxBytes: Long = DigestScanner.MAX_BYTES,
+        rules: () -> RuleSet = { noRules },
         inspect: (File, () -> Boolean) -> ApkInspection = inspector::inspect,
-    ): DocumentResult = PickedFile.check(DocumentScan.Opener { file.inputStream() }, lookup, cancelled, maxBytes, staging, inspect)
+    ): DocumentResult = PickedFile.check(DocumentScan.Opener { file.inputStream() }, lookup, rules, cancelled, maxBytes, staging, inspect)
+
+    /** Issue 10.4: the project's rule set is checked too, and the report names the revision it was checked against. */
+    @Test fun aRuleThatMatchesThePickedFileIsEvidence() {
+        val apk = signed("good.apk", A)
+        val rules = RuleSet.parse(("""{"format":"ats-rules-v1","revision":7,"rules":[{"id":"lab-77","version":2,""" +
+            """"kind":"exact-hash","category":"malware","explanation":"Sends text messages without asking.","source":"lab",""" +
+            """"group":"lab","match":{"sha256":"${sha256(apk)}"}}]}""").toByteArray())
+        val result = check(apk, rules = { rules })
+        assertEquals(Verdict.REVIEW, result.report.verdict)
+        assertEquals(7L, result.report.rules)
+        assertEquals("lab-77:v2", result.report.evidence.single().evidenceId)
+        assertEquals("Sends text messages without asking.", result.report.evidence.single().explanation)
+        assertEquals("the signature is still checked", verified(A), result.apk)
+        assertEquals(1L, check(signed("other.apk", A)).report.rules)
+    }
+
+    /** A file checked against rules that could not be read has no verdict, so it is not read at all. */
+    @Test fun aRuleSetThatCannotBeReadStampsNoVerdict() {
+        val apk = signed("good.apk", A)
+        var opened = false
+        val result = PickedFile.check(DocumentScan.Opener { opened = true; apk.inputStream() }, lookup,
+            { throw RuleFormatException("synthetic: refused") }, { false }, DigestScanner.MAX_BYTES, staging, inspector::inspect)
+        assertEquals(Coverage.INCOMPLETE, result.report.coverage)
+        assertEquals(Reason.DATABASE_UNAVAILABLE, result.report.reason)
+        assertNull(result.apk)
+        assertFalse("the file is not read without the rules to check it against", opened)
+        assertEquals(emptyList<String>(), leftovers())
+    }
 
     @Test fun aSignedApkIsCheckedOnTheBytesThatWereHashed() {
         val apk = signed("good.apk", A)
@@ -121,7 +153,7 @@ class PickedFileTest {
     @Test fun anIncompleteReadHasNoSignatureCheck() {
         val apk = signed("good.apk", A)
         val failing = DocumentScan.Opener { FailingAfter(apk.readBytes(), 8_192) }
-        val broken = PickedFile.check(failing, lookup, { false }, DigestScanner.MAX_BYTES, staging) { _, _ -> error("inspected part of a file") }
+        val broken = PickedFile.check(failing, lookup, { noRules }, { false }, DigestScanner.MAX_BYTES, staging) { _, _ -> error("inspected part of a file") }
         assertEquals(Reason.READ_ERROR, broken.report.reason)
         assertNull(broken.apk)
         assertEquals(emptyList<String>(), leftovers())
@@ -134,7 +166,7 @@ class PickedFileTest {
 
     @Test fun aScanWithoutAVerdictHasNoSignatureCheck() {
         val closed = DocumentScan.Lookup { throw IOException("synthetic: database closed") }
-        val result = PickedFile.check(DocumentScan.Opener { signed("good.apk", A).inputStream() }, closed, { false },
+        val result = PickedFile.check(DocumentScan.Opener { signed("good.apk", A).inputStream() }, closed, { noRules }, { false },
             DigestScanner.MAX_BYTES, staging) { _, _ -> error("inspected without a verdict") }
         assertEquals(Reason.DATABASE_UNAVAILABLE, result.report.reason)
         assertNull(result.apk)

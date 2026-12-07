@@ -1,6 +1,6 @@
 # Rules
 
-`rules.json` holds the project's declarative detection rules in the `ats-rules-v1` format (issue 10.2). The engine's `RuleSet` reads it on the phone and `tools/check_rules.py` reads it on the host and in CI. The shared vectors in `tests/rule-vectors` hold both readers to the same answers. A rule set is data that an allowlisted interpreter reads, never code. A matching rule only supplies evidence, and the engine's evidence table (`EvidencePolicy`) decides the verdict, so no rule can set one.
+`rules.json` holds the project's declarative detection rules in the `ats-rules-v1` format (issue 10.2). The engine's `RuleSet` reads it on the phone and `tools/check_rules.py` reads it on the host and in CI. The shared vectors in `tests/rule-vectors` hold both readers to the same answers. The build copies `rules.json` into the APK, and the app checks each picked file against it (issue 10.4), as `tools/scan.py` does on the host. A report names the revision it was checked against, and a rule set that cannot be read stops the scan with no verdict. A rule set is data that an allowlisted interpreter reads, never code. A matching rule only supplies evidence, and the engine's evidence table (`EvidencePolicy`) decides the verdict, so no rule can set one.
 
 No reviewed production rules exist yet, so the shipped set is empty. Admitting a rule is a maintainer decision that needs reviewed, redistributable evidence.
 
@@ -50,3 +50,7 @@ Only `exact-hash` and `release` evidence can reach high confidence, and only wit
 ## Vectors
 
 Each vector in `tests/rule-vectors/valid` and `tests/rule-vectors/invalid` has a `.txt` beside it. For a valid set it holds each rule's canonical summary line, and for an invalid one the exact message that refuses it. A vector holding bytes that no text file in the repository may hold, such as a byte-order mark or invalid UTF-8, is a `.bin`, which the text hygiene check does not read. A change to the format changes both readers and their vectors in the same commit.
+
+## Decision vectors
+
+Each rule set in `tests/decision-vectors` has a `.txt` beside it. It lists cases, each a `case` line naming a fixture, whether the database lists it and the time in milliseconds since the epoch, followed by the report expected for that case, written by hand: the verdict, the flags and the rule set's revision, then one line for each piece of evidence in the report's order, with its review, whether that review confirmed it, and the rule's explanation. The engine's `ScanReportTest` and `tests/test_reference.py` decide every case and must print those lines exactly, so the phone and the host scanner cannot drift apart on order, expiry, disagreement or confirmation. A change to how a report is decided changes both scanners and these vectors in the same commit.

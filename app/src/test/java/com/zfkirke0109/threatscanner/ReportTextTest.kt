@@ -4,6 +4,7 @@ import android.text.format.Formatter
 import com.zfkirke0109.threatscanner.engine.policy.Category
 import com.zfkirke0109.threatscanner.engine.policy.Decision
 import com.zfkirke0109.threatscanner.engine.policy.Kind
+import com.zfkirke0109.threatscanner.engine.policy.Review
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Evidence
@@ -19,7 +20,9 @@ import org.robolectric.RuntimeEnvironment
 /**
  * Issue 10.3: a result says what kind of evidence it rests on. Surveillance-associated, potentially unwanted,
  * malware and the test marker each have their own words; a review whose sources disagree says so and lists both
- * sides; and whatever else the decision says is shown. The engine decides; these are only the words.
+ * sides; and whatever else the decision says is shown. Issue 10.4: a high-confidence result names what an independent
+ * reviewer confirmed, a rule's explanation and each review are shown as written, and the result names the rule set it
+ * was checked against. The engine decides; these are only the words.
  */
 @RunWith(RobolectricTestRunner::class)
 class ReportTextTest {
@@ -31,8 +34,11 @@ class ReportTextTest {
     private fun evidence(category: String, strength: String = Evidence.EXACT_HASH, source: String = "echap", id: String = file) =
         Evidence(source, id, strength, category)
 
-    private fun report(verdict: Verdict, evidence: List<Evidence>, flags: Set<Decision.Flag> = emptySet()) =
-        ScanReport.complete(verdict, file, 69, db, evidence, flags)
+    private fun report(verdict: Verdict, evidence: List<Evidence>, flags: Set<Decision.Flag> = emptySet(), rules: Long? = null) =
+        ScanReport.complete(verdict, file, 69, db, evidence, flags, rules)
+
+    private val promotes = Review("lab-reviewer", "independent-lab", "2026-11-30", true)
+    private val sms = Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", "Sends text messages without asking.", promotes, true)
 
     private fun render(report: ScanReport) = ReportText.render(context, report)
 
@@ -57,9 +63,16 @@ class ReportTextTest {
             Database checked: Échap · 3228 indicators
             Source revision: 426156175adc84af7fbdd41486c046f9ecb40436
             Source commit date: 2026-10-20T19:19:33Z
+            Project rules: not checked
             """.trimIndent(),
             render(report(Verdict.REVIEW, listOf(evidence("surveillance-associated")))),
         )
+    }
+
+    /** Issue 10.4: a result names the revision of the project's rule set it was checked against. */
+    @Test
+    fun theRuleSetCheckedIsNamed() {
+        assertEquals("Project rules: revision 7", render(report(Verdict.NO_KNOWN_MATCH, emptyList(), rules = 7)).lines().last())
     }
 
     @Test
@@ -117,17 +130,49 @@ class ReportTextTest {
         )
     }
 
+    /** Issue 10.4: high confidence names each category a reviewer confirmed, the most serious first, and by whom. */
     @Test
-    fun highConfidenceAndTheMarkerListTheirEvidence() {
+    fun highConfidenceNamesWhatAReviewerConfirmed() {
         assertEquals(
             """
-            High-confidence finding from independently reviewed evidence. Review the details before acting.
+            High-confidence finding. A source labels it malware, and an independent reviewer confirmed that label. Review the details before acting.
 
             Evidence
-            Malware · exact file hash · from lab · record lab-77
+            Surveillance-associated · exact file hash · from echap
+            Malware · exact file hash · from lab · record lab-77:v2
+              The rule says: Sends text messages without asking.
+              Confirmed by lab-reviewer (independent-lab) on 2026-11-30, independently of its source.
             """.trimIndent(),
-            top(report(Verdict.HIGH_CONFIDENCE, listOf(evidence("malware", source = "lab", id = "lab-77")))),
+            top(report(Verdict.HIGH_CONFIDENCE, listOf(evidence("surveillance-associated"), sms), rules = 7)),
         )
+        val watch = Evidence("lab-b", "watch-1:v1", Evidence.EXACT_HASH, "surveillance-associated", null,
+            Review("lab-a-reviewer", "lab-a", "2026-11-02", true), true)
+        assertEquals(
+            "High-confidence finding. A source labels it malware, and an independent reviewer confirmed that label. " +
+                "A source associates it with surveillance apps (stalkerware or watchware), and an independent reviewer confirmed that association. " +
+                "Review the details before acting.",
+            headline(report(Verdict.HIGH_CONFIDENCE, listOf(watch, sms))),
+        )
+    }
+
+    /** A rule's explanation and a review are data: shown as written, never as markup or a format. */
+    @Test
+    fun aRulesExplanationAndItsReviewAreShownAsWritten() {
+        val held = Evidence("lab", "lab-12:v1", Evidence.EXACT_HASH, "malware", "Shows <b>ads</b> at 100% and %1\$s.",
+            Review("lab-reviewer", "independent-lab", "2026-11-30", false), false)
+        assertEquals(
+            """
+            Evidence
+            Malware · exact file hash · from lab · record lab-12:v1
+              The rule says: Shows <b>ads</b> at 100% and %1${'$'}s.
+              Reviewed by lab-reviewer (independent-lab) on 2026-11-30, without confirming this result.
+            """.trimIndent(),
+            top(report(Verdict.REVIEW, listOf(held))).substringAfter("\n\n"),
+        )
+    }
+
+    @Test
+    fun theMarkerListsItsEvidence() {
         assertEquals(
             """
             Harmless project self-test marker recognized.

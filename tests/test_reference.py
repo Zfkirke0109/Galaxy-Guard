@@ -110,8 +110,19 @@ class FakeStream(io.RawIOBase):
         return self._read(size)
 
 
+def evidence(source, evidence_id, category, strength="exact-hash", explanation=None, review=None, confirmed=False):
+    """One piece of a report's evidence, as ScanReport v3 carries it."""
+    return {"source": source, "evidence_id": evidence_id, "strength": strength, "category": category,
+            "explanation": explanation, "review": review, "confirmed": confirmed}
+
+
+def shipped_revision():
+    from tools import check_rules
+    return check_rules.read((ROOT / "rules/rules.json").read_bytes())["revision"]
+
+
 class ReportParityTests(unittest.TestCase):
-    """tools/scan.py reports the engine's ScanReport v2 (docs/Execution_Plan.md section 5) under `report`."""
+    """tools/scan.py reports the engine's ScanReport v3 (docs/Execution_Plan.md section 5) under `report`."""
     ENGINE = ROOT / "engine/src/main/java/com/zfkirke0109/threatscanner/engine/report"
     POLICY = ROOT / "engine/src/main/java/com/zfkirke0109/threatscanner/engine/policy"
 
@@ -137,6 +148,19 @@ class ReportParityTests(unittest.TestCase):
         # Issue 10.3: a report's flags are the names of the engine's Decision.Flag.
         self.assertLessEqual(set(scan.FLAGS), self.engine_constants("Decision", self.POLICY))
         self.assertIn("DISAGREEMENT", self.engine_constants("Decision", self.POLICY))
+        # Issue 10.4: a rule that an independent reviewer promoted makes a file high confidence on the host too.
+        self.assertIn("HIGH_CONFIDENCE", scan.VERDICTS)
+
+    def test_the_decision_orders_evidence_as_the_engine_does(self):
+        """Issue 10.4: evidence is sorted by kind, most specific first, then category, in the engine's enum order."""
+        import re
+        kinds = re.findall(r'^    [A-Z_]+\("([a-z-]+)", (\d+)\)', (self.POLICY / "Kind.java").read_text(encoding="utf-8"),
+                           re.M)
+        self.assertEqual([k for k, _ in kinds], list(scan.KINDS))
+        self.assertEqual({k: int(n) for k, n in kinds}, scan.SPECIFICITY)
+        categories = re.findall(r'^    [A-Z_]+\("([a-z-]+)"\)', (self.POLICY / "Category.java").read_text(encoding="utf-8"),
+                                re.M)
+        self.assertEqual(categories, list(scan.CATEGORIES))
 
     def test_report_schema_matches_engine(self):
         import re
@@ -149,13 +173,14 @@ class ReportParityTests(unittest.TestCase):
         # Legacy fields keep their meaning; README and Verification examples stay valid.
         self.assertEqual((marker["outcome"], marker["coverage"]), ("TEST_MARKER", "whole_file_hash"))
         self.assertEqual(marker["report"], {
-            "schema": 2, "verdict": "SELF_TEST", "coverage": "COMPLETE", "reason": None,
+            "schema": 3, "verdict": "SELF_TEST", "coverage": "COMPLETE", "reason": None,
             "sha256": scan.MARKER, "bytes_read": fixture.stat().st_size, "database": self.seed_database(),
-            "evidence": [{"source": "project-self-test", "evidence_id": "self-test-v1",
-                          "strength": "exact-hash", "category": "test-marker"}], "flags": []})
+            "evidence": [evidence("project-self-test", "self-test-v1", "test-marker")], "flags": [],
+            "rules": shipped_revision()})
         ordinary = scan.scan_file(ROOT / "fixtures/ordinary.txt")["report"]
         self.assertEqual((ordinary["verdict"], ordinary["coverage"], ordinary["reason"], ordinary["evidence"],
-                          ordinary["flags"]), ("NO_KNOWN_MATCH", "COMPLETE", None, [], []))
+                          ordinary["flags"], ordinary["rules"]),
+                         ("NO_KNOWN_MATCH", "COMPLETE", None, [], [], shipped_revision()))
         with tempfile.TemporaryDirectory() as tmp:
             sample = Path(tmp) / "listed.bin"
             sample.write_bytes(b"harmless listed fixture")
@@ -164,11 +189,11 @@ class ReportParityTests(unittest.TestCase):
             listed = scan.scan_file(sample, Path(tmp) / "seed")
         self.assertEqual(listed["outcome"], "SOURCE_LISTED")
         self.assertEqual(listed["report"], {
-            "schema": 2, "verdict": "REVIEW", "coverage": "COMPLETE", "reason": None, "sha256": digest,
+            "schema": 3, "verdict": "REVIEW", "coverage": "COMPLETE", "reason": None, "sha256": digest,
             "bytes_read": 23, "database": {"source": "echap", "revision": REV, "source_date": DATE,
                                            "count": 1, "generation": 1},
-            "evidence": [{"source": "echap", "evidence_id": digest, "strength": "exact-hash",
-                          "category": "surveillance-associated"}], "flags": []})
+            "evidence": [evidence("echap", digest, "surveillance-associated")], "flags": [],
+            "rules": shipped_revision()})
 
     def test_a_listed_marker_is_a_disagreement(self):
         """Issue 10.1, as the engine decides it: both sides are evidence, the source's record first."""
@@ -179,9 +204,8 @@ class ReportParityTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "SOURCE_LISTED")
         self.assertEqual((result["report"]["verdict"], result["report"]["coverage"]), ("REVIEW", "COMPLETE"))
         self.assertEqual(result["report"]["evidence"], [
-            {"source": "echap", "evidence_id": scan.MARKER, "strength": "exact-hash",
-             "category": "surveillance-associated"},
-            scan.SELF_TEST_EVIDENCE])
+            evidence("echap", scan.MARKER, "surveillance-associated"),
+            evidence("project-self-test", "self-test-v1", "test-marker")])
         # Issue 10.3: and the report says so, as the engine's does.
         self.assertEqual(result["report"]["flags"], ["DISAGREEMENT"])
 
@@ -211,12 +235,51 @@ class ReportParityTests(unittest.TestCase):
             with self.subTest(reason=reason), patch.object(Path, "open", **behaviour):
                 self.assert_stopped(scan.scan_file(ordinary), reason, 0)
 
+    def test_rules_are_evidence_in_a_files_report(self):
+        """Issue 10.4: the rule set is read through tools/check_rules.py, and a rule that matches is evidence, with
+        its explanation and review; the report names the revision checked."""
+        ordinary = ROOT / "fixtures/ordinary.txt"
+        digest = hashlib.sha256(ordinary.read_bytes()).hexdigest()
+        review = {"reviewer": "lab-reviewer", "group": "independent-lab", "date": "2026-11-30", "promotes": True}
+        rule = {"id": "lab-77", "version": 2, "kind": "exact-hash", "category": "malware",
+                "explanation": "Sends text messages without asking.", "source": "lab", "group": "lab",
+                "review": review, "match": {"sha256": digest}}
+        with tempfile.TemporaryDirectory() as tmp:
+            rules = Path(tmp) / "rules.json"
+            rules.write_text(json.dumps({"format": "ats-rules-v1", "revision": 9, "rules": [rule]}), encoding="ascii")
+            report = scan.scan_file(ordinary, rules=rules)["report"]
+            self.assertEqual((report["verdict"], report["rules"], report["flags"]), ("HIGH_CONFIDENCE", 9, []))
+            self.assertEqual(report["evidence"], [evidence("lab", "lab-77:v2", "malware",
+                                                           explanation="Sends text messages without asking.",
+                                                           review=review, confirmed=True)])
+            # From 00:00 UTC on its expiry date the rule matches nothing.
+            rule["expires"] = "2027-01-15"
+            rules.write_text(json.dumps({"format": "ats-rules-v1", "revision": 10, "rules": [rule]}), encoding="ascii")
+            self.assertEqual(scan.scan_file(ordinary, rules=rules, now=1_799_971_199_999)["report"]["verdict"],
+                             "HIGH_CONFIDENCE")
+            late = scan.scan_file(ordinary, rules=rules, now=1_799_971_200_000)["report"]
+            self.assertEqual((late["verdict"], late["evidence"], late["rules"]), ("NO_KNOWN_MATCH", [], 10))
+
+    def test_a_rule_set_that_cannot_be_read_stamps_no_verdict(self):
+        """A file checked against rules that could not be read has no verdict: the scan fails closed."""
+        ordinary = ROOT / "fixtures/ordinary.txt"
+        size = ordinary.stat().st_size
+        with tempfile.TemporaryDirectory() as tmp:
+            refused = Path(tmp) / "refused.json"
+            refused.write_text('{"format": "ats-rules-v1", "revision": 0, "rules": []}', encoding="ascii")
+            too_long = Path(tmp) / "too-long.json"
+            empty = b'{"format":"ats-rules-v1","revision":1,"rules":[]}'
+            too_long.write_bytes(empty + b" " * (1 << 20))
+            for rules in (refused, too_long, Path(tmp) / "missing.json"):
+                with self.subTest(rules=rules.name):
+                    self.assert_stopped(scan.scan_file(ordinary, rules=rules), "DATABASE_UNAVAILABLE", size)
+
     def assert_stopped(self, result, reason, bytes_read):
         self.assertEqual(result["coverage"], "incomplete")
         self.assertNotIn("outcome", result)
         self.assertEqual(result["report"], {
-            "schema": 2, "verdict": "NONE", "coverage": "INCOMPLETE", "reason": reason, "sha256": None,
-            "bytes_read": bytes_read, "database": None, "evidence": [], "flags": []})
+            "schema": 3, "verdict": "NONE", "coverage": "INCOMPLETE", "reason": reason, "sha256": None,
+            "bytes_read": bytes_read, "database": None, "evidence": [], "flags": [], "rules": None})
 
     def test_cli_prints_the_report(self):
         tool = [sys.executable, str(ROOT / "tools/scan.py")]
@@ -231,6 +294,55 @@ class ReportParityTests(unittest.TestCase):
         lookup = subprocess.run(tool + ["--lookup", scan.MARKER], capture_output=True, text=True)
         self.assertEqual(lookup.returncode, 0)
         self.assertIsNone(json.loads(lookup.stdout)["report"])
+
+
+class DecisionVectorTests(unittest.TestCase):
+    """Issue 10.4: tools/scan.py decides a file as the engine's EvidencePolicy does. Each rule set in
+    tests/decision-vectors has a .txt beside it with cases, a fixture, whether the database lists it and the time,
+    and the report expected for each, written by hand. ScanReportTest holds the engine to the same files."""
+    VECTORS = ROOT / "tests/decision-vectors"
+
+    @staticmethod
+    def lines(verdict, evidence, flags, rules):
+        """The report as canonical lines, the same as ScanReportTest writes them."""
+        out = [f"{verdict} flags={','.join(flags) or '-'} rules={rules}"]
+        for e in evidence:
+            r = e["review"]
+            review = "-" if r is None else "/".join(
+                (r["reviewer"], r["group"], r["date"], "promotes" if r["promotes"] else "holds"))
+            out.append(f"evidence {e['source']} {e['evidence_id']} {e['strength']} {e['category']} review={review} "
+                       f"confirmed={'yes' if e['confirmed'] else 'no'}"
+                       + ("" if e["explanation"] is None else f" explanation={e['explanation']}"))
+        return out
+
+    @staticmethod
+    def cases(path):
+        """The cases in a .txt: each `case FIXTURE listed|unlisted NOW` line, then the lines of its report."""
+        cases = []
+        for line in path.read_text(encoding="ascii").splitlines():
+            if line.startswith("#"):
+                continue
+            if line.startswith("case "):
+                _, fixture, listed, now = line.split(" ")
+                cases.append((fixture, {"listed": True, "unlisted": False}[listed], int(now), []))
+            else:
+                cases[-1][3].append(line)
+        return cases
+
+    def test_vectors_decide_as_the_engine_decides(self):
+        from tools import check_rules
+        paths = sorted(self.VECTORS.glob("*.json"))
+        self.assertGreaterEqual(len(paths), 7)
+        count = 0
+        for path in paths:
+            rule_set = check_rules.read(path.read_bytes())
+            for fixture, listed, now, expected in self.cases(path.with_suffix(".txt")):
+                with self.subTest(vector=path.name, fixture=fixture, listed=listed, now=now):
+                    digest = hashlib.sha256((ROOT / fixture).read_bytes()).hexdigest()
+                    verdict, evidence, flags = scan.decide(digest, listed, rule_set, now)
+                    self.assertEqual(self.lines(verdict, evidence, flags, rule_set["revision"]), expected)
+                    count += 1
+        self.assertGreaterEqual(count, 20)
 
 
 class PublisherTests(unittest.TestCase):

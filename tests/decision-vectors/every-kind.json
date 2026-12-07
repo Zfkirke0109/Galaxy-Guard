@@ -1,0 +1,117 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 6,
+  "rules": [
+    {
+      "id": "watch-1",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "surveillance-associated",
+      "explanation": "Uploads location in the background.",
+      "source": "lab-b",
+      "group": "lab-b",
+      "review": {
+        "reviewer": "lab-a-reviewer",
+        "group": "lab-a",
+        "date": "2026-11-02",
+        "promotes": true
+      },
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    },
+    {
+      "id": "aaa-sighting",
+      "version": 3,
+      "kind": "exact-hash",
+      "category": "surveillance-associated",
+      "explanation": "Seen with a monitoring app.",
+      "source": "lab-b",
+      "group": "lab-b",
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    },
+    {
+      "id": "lab-77",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "malware",
+      "explanation": "Sends text messages without asking.",
+      "source": "lab-a",
+      "group": "lab-a",
+      "review": {
+        "reviewer": "lab-b-reviewer",
+        "group": "lab-b",
+        "date": "2026-11-03",
+        "promotes": true
+      },
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    },
+    {
+      "id": "release-rule",
+      "version": 1,
+      "kind": "release",
+      "category": "malware",
+      "explanation": "A release, which no file matches.",
+      "source": "lab-a",
+      "group": "lab-a",
+      "match": {
+        "package": "org.example.harmless",
+        "signers": [
+          "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        ]
+      }
+    },
+    {
+      "id": "signer-rule",
+      "version": 1,
+      "kind": "signer",
+      "category": "malware",
+      "explanation": "A signer, which no file matches.",
+      "source": "lab-a",
+      "group": "lab-a",
+      "match": {
+        "certificate": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "id": "name-rule",
+      "version": 1,
+      "kind": "package-name",
+      "category": "pua",
+      "explanation": "A package name, which no file matches.",
+      "source": "lab-a",
+      "group": "lab-a",
+      "match": {
+        "package": "org.example.harmless"
+      }
+    },
+    {
+      "id": "permission-rule",
+      "version": 1,
+      "kind": "permission",
+      "category": "surveillance-associated",
+      "explanation": "A permission, not read from a file.",
+      "source": "lab-a",
+      "group": "lab-a",
+      "match": {
+        "permission": "android.permission.READ_SMS"
+      }
+    },
+    {
+      "id": "manifest-rule",
+      "version": 1,
+      "kind": "manifest",
+      "category": "surveillance-associated",
+      "explanation": "A manifest signal, not read from a file.",
+      "source": "lab-a",
+      "group": "lab-a",
+      "match": {
+        "signal": "accessibility-service"
+      }
+    }
+  ]
+}

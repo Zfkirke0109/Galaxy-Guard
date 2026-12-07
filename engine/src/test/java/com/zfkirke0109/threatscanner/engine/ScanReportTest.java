@@ -4,7 +4,11 @@ import static com.zfkirke0109.threatscanner.engine.Check.equal;
 import static com.zfkirke0109.threatscanner.engine.Check.fails;
 import static com.zfkirke0109.threatscanner.engine.Check.that;
 
+import com.zfkirke0109.threatscanner.engine.identity.SignerSet;
 import com.zfkirke0109.threatscanner.engine.policy.Decision;
+import com.zfkirke0109.threatscanner.engine.policy.Release;
+import com.zfkirke0109.threatscanner.engine.policy.Review;
+import com.zfkirke0109.threatscanner.engine.policy.Subject;
 import com.zfkirke0109.threatscanner.engine.report.Coverage;
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity;
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan;
@@ -12,14 +16,21 @@ import com.zfkirke0109.threatscanner.engine.report.Evidence;
 import com.zfkirke0109.threatscanner.engine.report.Reason;
 import com.zfkirke0109.threatscanner.engine.report.ScanReport;
 import com.zfkirke0109.threatscanner.engine.report.Verdict;
+import com.zfkirke0109.threatscanner.engine.rules.Facts;
+import com.zfkirke0109.threatscanner.engine.rules.RuleSet;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -99,10 +110,10 @@ public final class ScanReportTest {
             () -> ScanReport.complete(Verdict.SELF_TEST, ABC, 3, DB, bothSides, disagreement));
 
         Set<Decision.Flag> excepted = EnumSet.of(Decision.Flag.EXCEPTED);
-        for (Verdict verdict : List.of(Verdict.REVIEW, Verdict.HIGH_CONFIDENCE)) {
-            equal(excepted, ScanReport.complete(verdict, ABC, 3, DB, List.of(listing), excepted).flags,
-                "an exception covers threat evidence: " + verdict);
-        }
+        equal(excepted, ScanReport.complete(Verdict.REVIEW, ABC, 3, DB, List.of(listing), excepted).flags,
+            "an exception covers threat evidence in a review");
+        equal(excepted, ScanReport.complete(Verdict.HIGH_CONFIDENCE, ABC, 3, DB, List.of(CONFIRMED), excepted).flags,
+            "and in a high-confidence result");
         fails(IllegalArgumentException.class, () -> ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), excepted));
         fails(IllegalArgumentException.class,
             () -> ScanReport.complete(Verdict.SELF_TEST, ABC, 3, DB, List.of(DocumentScan.SELF_TEST_EVIDENCE), excepted));
@@ -209,6 +220,167 @@ public final class ScanReportTest {
         equal(Verdict.NONE, report.verdict, "no verdict without a database");
         equal(null, report.sha256, "no digest without a verdict");
         equal(null, report.database, "no database identity when it failed");
+    }
+
+    /** An independent lab's review that promotes a record, and the record it confirmed. Synthetic. */
+    private static final Review PROMOTES = new Review("lab-reviewer", "independent-lab", "2026-11-30", true);
+    private static final Evidence CONFIRMED =
+        new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", "Sends messages without asking.", PROMOTES, true);
+    private static final long NOW = 1_800_000_000_000L;
+
+    private static RuleSet rules(long revision, String... rules) throws Exception {
+        return RuleSet.parse(("{'format':'ats-rules-v1','revision':" + revision + ",'rules':[" + String.join(",", rules) + "]}")
+            .replace('\'', '"').getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String exactRule(String sha256, String category) {
+        return "{'id':'lab-77','version':2,'kind':'exact-hash','category':'" + category + "',"
+            + "'explanation':'Sends messages without asking.','source':'lab','group':'lab','match':{'sha256':'" + sha256 + "'}}";
+    }
+
+    /** Issue 10.4: a rule that matches a file's digest is evidence in its report, which names the rule set checked. */
+    public static void testRuleEvidenceReachesTheReport() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        RuleSet set = rules(7, exactRule(ABC, "malware"));
+        ScanReport report = DocumentScan.run(text("abc"), listing(false, calls), set, () -> false, 3);
+        equal(Verdict.REVIEW, report.verdict, "an unreviewed rule is a review");
+        equal(List.of(new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", "Sends messages without asking.", null,
+            false)), report.evidence, "the rule's evidence, with its explanation");
+        equal(7L, report.rules, "the report names the rule set it checked");
+
+        ScanReport other = DocumentScan.run(text("abd"), listing(false, calls), set, () -> false, 3);
+        equal(Verdict.NO_KNOWN_MATCH, other.verdict, "a rule for another digest does not match");
+        equal(7L, other.rules, "but the file was checked against it");
+        equal(null, DocumentScan.run(text("abc"), listing(false, calls), () -> false, 3).rules, "no rule set, none checked");
+        equal(null, DocumentScan.run(() -> null, listing(false, calls), set, () -> false, 3).rules, "nor by a stopped read");
+
+        String promoted = exactRule(ABC, "malware").replace(",'match'",
+            ",'review':{'reviewer':'lab-reviewer','group':'independent-lab','date':'2026-11-30','promotes':true},'match'");
+        ScanReport high = DocumentScan.run(text("abc"), listing(true, calls), rules(8, promoted), () -> false, 3);
+        equal(Verdict.HIGH_CONFIDENCE, high.verdict, "a rule an independent reviewer promoted");
+        equal(List.of(new Evidence("echap", ABC, Evidence.EXACT_HASH, "surveillance-associated"), CONFIRMED), high.evidence,
+            "the listing stays evidence, and the rule is what was confirmed");
+    }
+
+    /** A whole read can be decided again once the APK's signature verified, as its release. */
+    public static void testAReadIsDecidedAgainAsItsRelease() throws Exception {
+        Release release = new Release("org.example.harmless", SignerSet.ofDigests(List.of("c".repeat(64))), 5);
+        RuleSet set = rules(3, "{'id':'harmless-release','version':1,'kind':'release','category':'pua',"
+            + "'explanation':'Shows ads over other apps.','source':'lab','group':'lab',"
+            + "'match':{'package':'org.example.harmless','signers':['" + "c".repeat(64) + "']}}");
+        DocumentScan.Read read = DocumentScan.read(text("abc"), listing(false, new AtomicInteger()), () -> false, 3);
+        equal(null, read.stopped, "the whole file was read");
+        equal(ABC, read.sha256, "its digest");
+        equal(Verdict.NO_KNOWN_MATCH, read.decide(Facts.of(Subject.file(ABC)), set, NOW).verdict,
+            "as a file, a release rule matches nothing");
+        ScanReport asRelease = read.decide(Facts.of(Subject.apk(ABC, release)), set, NOW);
+        equal(Verdict.REVIEW, asRelease.verdict, "as its verified release, the rule matches");
+        equal("harmless-release:v1", asRelease.evidence.get(0).evidenceId, "and is its evidence");
+        fails(IllegalArgumentException.class, () -> read.decide(Facts.of(Subject.file("d".repeat(64))), set, NOW));
+
+        DocumentScan.Read stopped = DocumentScan.read(() -> null, listing(false, new AtomicInteger()), () -> false, 3);
+        equal(Reason.UNAVAILABLE, stopped.stopped.reason, "a read that stopped keeps its reason");
+        fails(IllegalStateException.class, () -> stopped.decide(Facts.of(Subject.file(ABC)), set, NOW));
+    }
+
+    /** The repository root, from the root (tools/verify.py) or from engine/ (Gradle). */
+    private static Path root() {
+        Path dir = Path.of("").toAbsolutePath();
+        while (dir != null && !Files.exists(dir.resolve("settings.gradle.kts"))) dir = dir.getParent();
+        if (dir == null) throw new IllegalStateException("Run from the repository");
+        return dir;
+    }
+
+    /** A report as canonical lines, the same as tests/test_reference.py writes them. */
+    private static List<String> lines(ScanReport report) {
+        List<String> flags = new ArrayList<>();
+        for (Decision.Flag flag : report.flags) flags.add(flag.name());
+        List<String> lines = new ArrayList<>();
+        lines.add(report.verdict + " flags=" + (flags.isEmpty() ? "-" : String.join(",", flags)) + " rules="
+            + (report.rules == null ? "-" : report.rules));
+        for (Evidence e : report.evidence) {
+            Review r = e.review;
+            lines.add("evidence " + e.source + " " + e.evidenceId + " " + e.strength + " " + e.category + " review="
+                + (r == null ? "-" : r.reviewer + "/" + r.independenceGroup + "/" + r.date + "/" + (r.promotes ? "promotes" : "holds"))
+                + " confirmed=" + (e.confirmed ? "yes" : "no") + (e.explanation == null ? "" : " explanation=" + e.explanation));
+        }
+        return lines;
+    }
+
+    /**
+     * Issue 10.4: each rule set in tests/decision-vectors has a .txt beside it with cases, a fixture, whether the
+     * database lists it and the time, and the report expected for each, written by hand. tools/scan.py is held to
+     * the same files, so the host reference decides a file as the engine does.
+     */
+    public static void testDecisionVectorsGiveTheReferenceScannersReports() throws Exception {
+        Path root = root();
+        List<Path> vectors = new ArrayList<>();
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(root.resolve("tests/decision-vectors"), "*.json")) {
+            for (Path vector : stream) vectors.add(vector);
+        }
+        vectors.sort(null);
+        that(vectors.size() >= 7, "the decision vectors are present");
+        int cases = 0;
+        for (Path vector : vectors) {
+            RuleSet set = RuleSet.parse(Files.readAllBytes(vector));
+            Path txt = vector.resolveSibling(vector.getFileName().toString().replaceFirst("[.]json$", ".txt"));
+            List<String> expected = null;
+            String[] current = null;
+            List<String> all = new ArrayList<>(Files.readAllLines(txt, StandardCharsets.US_ASCII));
+            all.add("case end");
+            for (String line : all) {
+                if (line.startsWith("#")) continue;
+                if (!line.startsWith("case ")) {
+                    expected.add(line);
+                    continue;
+                }
+                if (current != null) {
+                    String[] c = current;
+                    boolean listed = Map.of("listed", true, "unlisted", false).get(c[2]);
+                    DocumentScan.Read read = DocumentScan.read(() -> Files.newInputStream(root.resolve(c[1])),
+                        digest -> new DocumentScan.LookupResult(listed, DB), () -> false, DigestScanner.MAX_BYTES);
+                    ScanReport report = read.decide(Facts.of(Subject.file(read.sha256)), set, Long.parseLong(c[3]));
+                    equal(expected, lines(report), vector.getFileName() + ": " + String.join(" ", c));
+                    cases++;
+                }
+                current = line.split(" ");
+                expected = new ArrayList<>();
+            }
+        }
+        that(cases >= 20, "every case was decided: " + cases);
+    }
+
+    /** Evidence and reports refuse what the engine never writes: a confirmation without a review that promotes. */
+    public static void testConfirmedEvidenceNeedsAReviewThatPromotes() throws Exception {
+        Review holds = new Review("lab-reviewer", "independent-lab", "2026-11-30", false);
+        fails(IllegalArgumentException.class, () -> new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", null, null, true));
+        fails(IllegalArgumentException.class, () -> new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", null, holds, true));
+        fails(IllegalArgumentException.class, () -> new Evidence("lab", "watch-sms:v1", "permission", "malware", null, PROMOTES, true));
+        fails(IllegalArgumentException.class, () -> new Evidence("lab", "adware:v1", Evidence.EXACT_HASH, "pua", null, PROMOTES, true));
+        equal(true, new Evidence("lab", "release:v1", "release", "surveillance-associated", null, PROMOTES, true).confirmed,
+            "a release labelled surveillance-associated can be confirmed");
+        for (String explanation : List.of("", " Padded.", "Padded. ", "Two\nlines.", "Caf" + (char) 0xE9 + ".", "x".repeat(513))) {
+            fails(IllegalArgumentException.class,
+                () -> new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", explanation, null, false));
+        }
+        Evidence unconfirmed = new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", null, PROMOTES, false);
+        Evidence explained = new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", "Sends messages without asking.",
+            PROMOTES, false);
+        Evidence bare = new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware");
+        that(!explained.equals(CONFIRMED) && !explained.equals(unconfirmed) && !unconfirmed.equals(bare),
+            "what was confirmed, the explanation and the review are each part of the evidence");
+        equal(bare, new Evidence("lab", "lab-77:v2", Evidence.EXACT_HASH, "malware", null, null, false), "four fields are the rest absent");
+        fails(IllegalArgumentException.class,
+            () -> ScanReport.complete(Verdict.HIGH_CONFIDENCE, ABC, 3, DB, List.of(unconfirmed)));
+        fails(IllegalArgumentException.class, () -> ScanReport.complete(Verdict.REVIEW, ABC, 3, DB, List.of(CONFIRMED)));
+        equal(List.of(CONFIRMED), ScanReport.complete(Verdict.HIGH_CONFIDENCE, ABC, 3, DB, List.of(CONFIRMED)).evidence,
+            "high confidence names the evidence a reviewer confirmed");
+        for (long revision : new long[] {0, -1, RuleSet.MAX_REVISION + 1}) {
+            fails(IllegalArgumentException.class,
+                () -> ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), Set.of(), revision));
+        }
+        that(!ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), Set.of(), 1L)
+            .equals(ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), Set.of(), 2L)), "reports of other rules differ");
     }
 
     public static void testInvariantsRejectContradictoryReports() throws Exception {

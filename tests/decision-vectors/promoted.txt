@@ -1,0 +1,12 @@
+# A malware record that an independent reviewer promoted is high confidence, and the report names it as the
+# evidence that was confirmed (issue 10.4). A listing beside it stays evidence, unconfirmed.
+case fixtures/ordinary.txt unlisted 1800000000000
+HIGH_CONFIDENCE flags=- rules=2
+evidence lab lab-77:v2 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=yes explanation=Sends text messages without asking.
+case fixtures/ordinary.txt listed 1800000000000
+HIGH_CONFIDENCE flags=- rules=2
+evidence echap d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f exact-hash surveillance-associated review=- confirmed=no
+evidence lab lab-77:v2 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/promotes confirmed=yes explanation=Sends text messages without asking.
+case fixtures/self-test.txt unlisted 1800000000000
+SELF_TEST flags=- rules=2
+evidence project-self-test self-test-v1 exact-hash test-marker review=- confirmed=no

@@ -1,0 +1,6 @@
+# From 00:00 UTC on its expiry date, 1799971200000 here, a rule matches nothing.
+case fixtures/ordinary.txt unlisted 1799971199999
+REVIEW flags=- rules=3
+evidence project-rules adware:v1 exact-hash pua review=- confirmed=no explanation=Shows ads over other apps.
+case fixtures/ordinary.txt unlisted 1799971200000
+NO_KNOWN_MATCH flags=- rules=3

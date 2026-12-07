@@ -1,0 +1,60 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 7,
+  "rules": [
+    {
+      "id": "lab-77",
+      "version": 2,
+      "kind": "exact-hash",
+      "category": "malware",
+      "explanation": "Sends text messages without asking.",
+      "source": "lab",
+      "group": "lab",
+      "review": {
+        "reviewer": "lab-reviewer",
+        "group": "independent-lab",
+        "date": "2026-11-30",
+        "promotes": true
+      },
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    },
+    {
+      "id": "lab-12",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "malware",
+      "explanation": "Reads messages from other apps.",
+      "source": "lab",
+      "group": "lab",
+      "review": {
+        "reviewer": "lab-reviewer",
+        "group": "independent-lab",
+        "date": "2026-11-30",
+        "promotes": false
+      },
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    },
+    {
+      "id": "vendor-sighting",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "surveillance-associated",
+      "explanation": "Seen with a monitoring app.",
+      "source": "vendor-a",
+      "group": "vendor-a",
+      "review": {
+        "reviewer": "vendor-a-qa",
+        "group": "vendor-a",
+        "date": "2026-10-01",
+        "promotes": true
+      },
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    }
+  ]
+}

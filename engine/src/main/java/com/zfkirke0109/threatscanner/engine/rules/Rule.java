@@ -3,6 +3,7 @@ package com.zfkirke0109.threatscanner.engine.rules;
 import com.zfkirke0109.threatscanner.engine.identity.PackageNames;
 import com.zfkirke0109.threatscanner.engine.identity.SignerSet;
 import com.zfkirke0109.threatscanner.engine.policy.Category;
+import com.zfkirke0109.threatscanner.engine.policy.Ids;
 import com.zfkirke0109.threatscanner.engine.policy.Kind;
 import com.zfkirke0109.threatscanner.engine.policy.Observation;
 import com.zfkirke0109.threatscanner.engine.policy.Release;
@@ -23,7 +24,7 @@ import java.util.regex.Pattern;
 public final class Rule {
     public static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,95}");
     public static final int MAX_VERSION = 999_999;
-    public static final int MAX_EXPLANATION = 512;
+    public static final int MAX_EXPLANATION = Ids.MAX_EXPLANATION;
     public static final int MAX_SIGNERS = 16;
 
     /** In the format's order: with several fields missing, the first is named. */
@@ -133,7 +134,7 @@ public final class Rule {
         packageName = name;
         permission = perm;
         signal = sig;
-        observation = new Observation(kind, category, source, id + ":v" + version, group, review);
+        observation = new Observation(kind, category, source, id + ":v" + version, group, review, explanation);
     }
 
     static Rule read(Fields fields) throws RuleFormatException { return new Rule(fields); }

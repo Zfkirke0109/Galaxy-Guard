@@ -16,6 +16,7 @@ import com.zfkirke0109.threatscanner.data.StoreLookup
 import com.zfkirke0109.threatscanner.engine.DigestScanner
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
+import com.zfkirke0109.threatscanner.engine.rules.RuleSet
 import com.zfkirke0109.threatscanner.packages.ApkIdentityInspector
 import com.zfkirke0109.threatscanner.packages.ApkStaging
 import com.zfkirke0109.threatscanner.packages.DocumentResult
@@ -53,7 +54,9 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
             return
         }
         val scanner = app as ThreatScannerApp
-        val documents = DocumentReader(app.contentResolver, closer, StoreLookup { scanner.evidence.store() }) { scanner.staging }
+        val documents = DocumentReader(app.contentResolver, closer, StoreLookup { scanner.evidence.store() }, { scanner.rules }) {
+            scanner.staging
+        }
         // The signature check must end before the controller's timeout, which would discard the scan's verdict too.
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS - SIGNATURE_MARGIN_MS)
         controller.start { job -> documents.read(uri, job, DigestScanner.MAX_BYTES, deadline) }
@@ -76,15 +79,16 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
 }
 
 /**
- * Reads one SAF document through the engine. Cancellation cancels the provider call and closes the stream
- * on a separate thread so a blocked read returns promptly. A document that starts like an APK is copied into
- * [staging] as it is read, and its signature is checked on that copy, as Android on this phone would check it, by
- * [deadline] (a [System.nanoTime] value) at the latest.
+ * Reads one SAF document through the engine, against the database and the project's [rules]. Cancellation cancels the
+ * provider call and closes the stream on a separate thread so a blocked read returns promptly. A document that starts
+ * like an APK is copied into [staging] as it is read, and its signature is checked on that copy, as Android on this
+ * phone would check it, by [deadline] (a [System.nanoTime] value) at the latest.
  */
 class DocumentReader(
     private val resolver: ContentResolver,
     private val closer: Executor,
     private val lookup: DocumentScan.Lookup,
+    private val rules: () -> RuleSet,
     private val staging: () -> ApkStaging,
 ) {
     fun read(uri: Uri, job: ScanJob, maxBytes: Long, deadline: Long): DocumentResult {
@@ -103,7 +107,7 @@ class DocumentReader(
                 if (job.isCancelled) runCatching { stream.getAndSet(null)?.close() }
             }
         }
-        return PickedFile.check(opener, lookup, { job.isCancelled }, maxBytes, staging()) { file, cancelled ->
+        return PickedFile.check(opener, lookup, rules, { job.isCancelled }, maxBytes, staging()) { file, cancelled ->
             ApkIdentityInspector(Build.VERSION.SDK_INT, PickedFile.budget(deadline, System.nanoTime())).inspect(file, cancelled)
         }
     }

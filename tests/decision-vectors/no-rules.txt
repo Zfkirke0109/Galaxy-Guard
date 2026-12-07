@@ -1,0 +1,13 @@
+# The shipped set is empty: the database's listing and the project's marker decide alone (issue 10.1).
+case fixtures/ordinary.txt unlisted 1800000000000
+NO_KNOWN_MATCH flags=- rules=1
+case fixtures/ordinary.txt listed 1800000000000
+REVIEW flags=- rules=1
+evidence echap d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f exact-hash surveillance-associated review=- confirmed=no
+case fixtures/self-test.txt unlisted 1800000000000
+SELF_TEST flags=- rules=1
+evidence project-self-test self-test-v1 exact-hash test-marker review=- confirmed=no
+case fixtures/self-test.txt listed 1800000000000
+REVIEW flags=DISAGREEMENT rules=1
+evidence echap 67dab3537b6f269fb8029636396f76ccfb0743f25ab7cde350e1b0d52ebacb07 exact-hash surveillance-associated review=- confirmed=no
+evidence project-self-test self-test-v1 exact-hash test-marker review=- confirmed=no

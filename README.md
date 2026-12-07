@@ -25,7 +25,7 @@ python3 tools/scan.py fixtures/self-test.txt
 python3 tools/scan.py fixtures/ordinary.txt
 ```
 
-The expected results are `TEST_MARKER` and `NO_KNOWN_MATCH`. Each file scan also prints `report`: the same ScanReport v2 fields the app uses, with `verdict` `SELF_TEST` or `NO_KNOWN_MATCH`, `coverage` `COMPLETE` and no `flags` for these fixtures. A read that stops early gets `coverage` `INCOMPLETE`, a `reason`, no digest and no verdict. To inspect a published digest without handling the file, use the metadata-only lookup:
+The expected results are `TEST_MARKER` and `NO_KNOWN_MATCH`. Each file scan also prints `report`: the same ScanReport v3 fields the app uses, with `verdict` `SELF_TEST` or `NO_KNOWN_MATCH`, `coverage` `COMPLETE` and no `flags` for these fixtures, and `rules`, the revision of the project's rule set (`rules/rules.json`) the file was checked against. A read that stops early gets `coverage` `INCOMPLETE`, a `reason`, no digest, no verdict and no rule set. A rule set that cannot be read stops the scan the same way, as `DATABASE_UNAVAILABLE`. To inspect a published digest without handling the file, use the metadata-only lookup:
 
 ```sh
 python3 tools/scan.py --lookup 2f3bc9ebe8c249f0416f5b0367f34b4b8f6aaa7d351dc5b4912fe2558491b6b7
@@ -47,7 +47,7 @@ The build makes two channels of the app. The base channel, the default, checks o
 
 | Included now | Planned for release |
 |---|---|
-| Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation. A picked APK's signature, checked with apksig on the bytes that were hashed, with its signers | Installed apps' signers on screen and in decisions, scoped rules and archive members |
+| Android source, picker, local streamed digest, 256 MiB limit, source-listed review, test marker, timeout and cancellation. A picked APK's signature, checked with apksig on the bytes that were hashed, with its signers. The project's rule set, bundled in the APK and checked for each picked file; it holds no rules yet | Installed apps' signers on screen and in decisions, rules for installed apps and APK releases, reviewed production rules and archive members |
 | Checks of installed apps' base and split APKs with their scope and the signers Android verified, a re-read on change, and a notice and consent before the first check; base and inventory channels | A Play Permissions Declaration for the inventory channel's `QUERY_ALL_PACKAGES` |
 | Attributed, pinned SQLite seed and normalized hash list, metadata-only candidate builder and read-only daily GitHub workflow | Protected publisher with production TUF keys and a production update host |
 | TUF-verified updates (tough), atomic activation, daily and manual checks with a status section, tested against a local signed feed | Third-party notices in the APK and device results on the S26 |

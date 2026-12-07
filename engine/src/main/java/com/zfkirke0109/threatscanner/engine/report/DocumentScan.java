@@ -7,6 +7,8 @@ import com.zfkirke0109.threatscanner.engine.policy.EvidencePolicy;
 import com.zfkirke0109.threatscanner.engine.policy.Kind;
 import com.zfkirke0109.threatscanner.engine.policy.Observation;
 import com.zfkirke0109.threatscanner.engine.policy.Subject;
+import com.zfkirke0109.threatscanner.engine.rules.Facts;
+import com.zfkirke0109.threatscanner.engine.rules.RuleSet;
 import java.io.FileNotFoundException;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -20,7 +22,9 @@ import java.util.function.BooleanSupplier;
 /**
  * Hashes one selected document and checks the whole-file digest. Maps every way a read can stop to its own
  * {@link Reason}. The lookup runs only after EOF within budget and without cancellation. The verdict comes from
- * {@link EvidencePolicy}, the table every verdict comes from.
+ * {@link EvidencePolicy}, the table every verdict comes from, with the observations of any rule that matches
+ * (issue 10.4). A whole read can be decided again with more facts, such as an APK's release once its signature has
+ * verified, without reading the file twice.
  */
 public final class DocumentScan {
     /** The project's harmless test file, as evidence of its own: an exact file, never a threat. */
@@ -61,36 +65,89 @@ public final class DocumentScan {
         }
     }
 
+    /**
+     * One whole read, before a decision: either the report of a read that stopped, or the digest, the byte count and
+     * what the database said about the file.
+     */
+    public static final class Read {
+        /** The report of a read that stopped; null when the whole file was read and looked up. */
+        public final ScanReport stopped;
+        public final String sha256;
+        public final long bytesRead;
+        public final DatabaseIdentity database;
+        /** The database's record of this file; null when it does not list it. */
+        private final Observation listing;
+
+        private Read(ScanReport stopped, String sha256, long bytesRead, DatabaseIdentity database, Observation listing) {
+            this.stopped = stopped;
+            this.sha256 = sha256;
+            this.bytesRead = bytesRead;
+            this.database = database;
+            this.listing = listing;
+        }
+
+        /**
+         * The report on this file from the facts established about it, the rules that match them at {@code now}, and
+         * the database's record. {@code rules} may be null: then no rule set was checked, and the report says so.
+         */
+        public ScanReport decide(Facts facts, RuleSet rules, long now) {
+            if (stopped != null) throw new IllegalStateException("A read that stopped has no verdict");
+            if (!facts.subject.sha256.equals(sha256)) throw new IllegalArgumentException("These facts are about another file");
+            List<Observation> observations = new ArrayList<>();
+            if (DigestScanner.SELF_TEST.equals(sha256)) observations.add(SELF_TEST_MARKER);
+            if (listing != null) observations.add(listing);
+            if (rules != null) observations.addAll(rules.match(facts, now));
+            Decision decision = EvidencePolicy.decide(facts.subject, observations, Set.of(), List.of(), now);
+            return ScanReport.complete(decision.verdict, sha256, bytesRead, database, decision.reportEvidence(),
+                decision.flags, rules == null ? null : rules.revision);
+        }
+
+        private static Read stopped(ScanReport report) { return new Read(report, null, 0, null, null); }
+    }
+
+    /** A whole-file scan checked against no rule set. */
     public static ScanReport run(Opener opener, Lookup lookup, BooleanSupplier cancelled, long maxBytes) {
+        return run(opener, lookup, null, cancelled, maxBytes);
+    }
+
+    /** A whole-file scan of a file as a file: its digest against the database and, when given, the rule set. */
+    public static ScanReport run(Opener opener, Lookup lookup, RuleSet rules, BooleanSupplier cancelled, long maxBytes) {
+        Read read = read(opener, lookup, cancelled, maxBytes);
+        if (read.stopped != null) return read.stopped;
+        return read.decide(Facts.of(Subject.file(read.sha256)), rules, System.currentTimeMillis());
+    }
+
+    /** Reads and hashes the whole file and looks it up, or says why it stopped. */
+    public static Read read(Opener opener, Lookup lookup, BooleanSupplier cancelled, long maxBytes) {
         Counting counted = null;
         String digest;
         try (InputStream raw = opener.open()) {
-            if (raw == null) return ScanReport.incomplete(Reason.UNAVAILABLE, 0, null);
+            if (raw == null) return Read.stopped(ScanReport.incomplete(Reason.UNAVAILABLE, 0, null));
             counted = new Counting(raw);
             digest = DigestScanner.hash(counted, maxBytes, cancelled);
         } catch (DigestScanner.SizeLimit ex) {
-            return stopped(Reason.OVERSIZE, counted, cancelled);
+            return Read.stopped(stopped(Reason.OVERSIZE, counted, cancelled));
         } catch (DigestScanner.Stalled ex) {
-            return stopped(Reason.STALLED, counted, cancelled);
+            return Read.stopped(stopped(Reason.STALLED, counted, cancelled));
         } catch (InterruptedIOException ex) {
-            return stopped(Reason.CANCELLED, counted, cancelled);
+            return Read.stopped(stopped(Reason.CANCELLED, counted, cancelled));
         } catch (FileNotFoundException ex) {
-            return stopped(Reason.UNAVAILABLE, counted, cancelled);
+            return Read.stopped(stopped(Reason.UNAVAILABLE, counted, cancelled));
         } catch (SecurityException ex) {
-            return stopped(Reason.ACCESS_DENIED, counted, cancelled);
+            return Read.stopped(stopped(Reason.ACCESS_DENIED, counted, cancelled));
         } catch (IOException | RuntimeException ex) {
             // Closing a stream to unblock a cancelled read surfaces here; cancellation takes precedence.
-            return stopped(Reason.READ_ERROR, counted, cancelled);
+            return Read.stopped(stopped(Reason.READ_ERROR, counted, cancelled));
         }
         long bytes = counted.count;
-        if (cancelled.getAsBoolean()) return ScanReport.incomplete(Reason.CANCELLED, bytes, null);
+        if (cancelled.getAsBoolean()) return Read.stopped(ScanReport.incomplete(Reason.CANCELLED, bytes, null));
         LookupResult hit;
         try {
             hit = lookup.lookup(digest);
         } catch (Exception ex) {
-            return ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null);
+            return Read.stopped(ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null));
         }
-        if (cancelled.getAsBoolean()) return ScanReport.incomplete(Reason.CANCELLED, bytes, hit.database);
+        if (cancelled.getAsBoolean()) return Read.stopped(ScanReport.incomplete(Reason.CANCELLED, bytes, hit.database));
         Observation listing;
         try {
             // Checked whether or not the database lists the file: a database that cannot name itself as a source
@@ -98,15 +155,9 @@ public final class DocumentScan {
             listing = new Observation(Kind.EXACT_FILE, Category.SURVEILLANCE, hit.database.source, digest,
                 hit.database.source, null);
         } catch (IllegalArgumentException ex) {
-            return ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null);
+            return Read.stopped(ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null));
         }
-        List<Observation> observations = new ArrayList<>(2);
-        if (DigestScanner.SELF_TEST.equals(digest)) observations.add(SELF_TEST_MARKER);
-        if (hit.listed) observations.add(listing);
-        Decision decision =
-            EvidencePolicy.decide(Subject.file(digest), observations, Set.of(), List.of(), System.currentTimeMillis());
-        return ScanReport.complete(decision.verdict, digest, bytes, hit.database, decision.reportEvidence(),
-            decision.flags);
+        return new Read(null, digest, bytes, hit.database, hit.listed ? listing : null);
     }
 
     private static ScanReport stopped(Reason reason, Counting counted, BooleanSupplier cancelled) {

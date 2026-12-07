@@ -1,0 +1,11 @@
+# A review that holds, or one from the record's own independence group, confirms nothing: the result is a
+# review, which still shows each record's review.
+case fixtures/ordinary.txt unlisted 1800000000000
+REVIEW flags=- rules=5
+evidence vendor-a vendor-sighting:v1 exact-hash surveillance-associated review=vendor-a-qa/vendor-a/2026-10-01/promotes confirmed=no explanation=Seen with a monitoring app.
+evidence lab lab-12:v1 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/holds confirmed=no explanation=Reads messages from other apps.
+case fixtures/ordinary.txt listed 1800000000000
+REVIEW flags=- rules=5
+evidence echap d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f exact-hash surveillance-associated review=- confirmed=no
+evidence vendor-a vendor-sighting:v1 exact-hash surveillance-associated review=vendor-a-qa/vendor-a/2026-10-01/promotes confirmed=no explanation=Seen with a monitoring app.
+evidence lab lab-12:v1 exact-hash malware review=lab-reviewer/independent-lab/2026-11-30/holds confirmed=no explanation=Reads messages from other apps.

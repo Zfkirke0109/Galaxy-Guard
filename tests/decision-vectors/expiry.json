@@ -1,0 +1,19 @@
+{
+  "format": "ats-rules-v1",
+  "revision": 3,
+  "rules": [
+    {
+      "id": "adware",
+      "version": 1,
+      "kind": "exact-hash",
+      "category": "pua",
+      "explanation": "Shows ads over other apps.",
+      "source": "project-rules",
+      "group": "project-rules",
+      "expires": "2027-01-15",
+      "match": {
+        "sha256": "d3425048c5fdc33ebcb759480c72a20229d16b78ba81e10ddad6f9355314f85f"
+      }
+    }
+  ]
+}
