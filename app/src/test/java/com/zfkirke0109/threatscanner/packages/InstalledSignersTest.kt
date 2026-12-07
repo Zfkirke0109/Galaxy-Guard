@@ -27,10 +27,10 @@ import org.robolectric.shadows.ShadowSigningInfo
  * Issue 09.3: who signed an installed app, as Android reports it in `SigningInfo`. The current signers, a single
  * signer's rotation history and multiple signers are kept apart, as for an APK file. An old certificate, one of
  * several signers or a name alone never confirms an identity. The certificates are disposable test certificates.
- * [SignersOnRequest] returns signers, as Android does, only to a caller that asks for them.
+ * [PackageInfoOnRequest] returns signers, as Android does, only to a caller that asks for them.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(shadows = [SignersOnRequest::class])
+@Config(shadows = [PackageInfoOnRequest::class])
 class InstalledSignersTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 

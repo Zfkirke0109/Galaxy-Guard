@@ -8,6 +8,7 @@ import com.zfkirke0109.threatscanner.engine.policy.Review
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Evidence
+import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import java.util.EnumSet
@@ -73,6 +74,16 @@ class ReportTextTest {
     @Test
     fun theRuleSetCheckedIsNamed() {
         assertEquals("Project rules: revision 7", render(report(Verdict.NO_KNOWN_MATCH, emptyList(), rules = 7)).lines().last())
+    }
+
+    /** Issue 10.5: a verdict needs the indicator data and the project's rules, and a file checked without them says so. */
+    @Test
+    fun withoutItsDataOrRulesAFileHasNoVerdict() {
+        assertEquals(
+            "The local indicator database could not be verified or opened, or the project's rules could not be read. " +
+                "No verdict is available.",
+            render(ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, 0, null)),
+        )
     }
 
     @Test

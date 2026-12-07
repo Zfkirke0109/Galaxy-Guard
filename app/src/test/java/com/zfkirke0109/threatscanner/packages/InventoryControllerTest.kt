@@ -27,7 +27,7 @@ class InventoryControllerTest {
 
     private fun controller(timeoutMs: Long = 600_000) = InventoryController(store, ui, worker, timeoutMs) { published += it }
 
-    private fun result(stopped: Reason?, vararg reports: PackageReport) = InventoryResult(scope, reports.toList(), stopped, db)
+    private fun result(stopped: Reason?, vararg reports: PackageReport) = InventoryResult(scope, reports.toList(), stopped, db, 1)
 
     @Test
     fun aFinishedCheckPublishesItsProgressAndResult() {

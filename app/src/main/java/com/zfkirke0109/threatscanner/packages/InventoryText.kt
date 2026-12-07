@@ -63,6 +63,7 @@ object InventoryText {
 
         val scope = mutableListOf<String>()
         result.database?.let { scope += context.getString(R.string.apps_database, it.generation, it.source, it.revision, it.sourceDate) }
+        scope += result.rules?.let { context.getString(R.string.rules_checked, it) } ?: context.getString(R.string.rules_unchecked)
         val visible = result.scope.visible
         scope += if (result.scope.allApps) {
             context.getString(R.string.apps_scope_all, visible)

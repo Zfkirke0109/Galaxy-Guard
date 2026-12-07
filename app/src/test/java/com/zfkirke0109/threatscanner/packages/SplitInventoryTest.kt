@@ -17,6 +17,7 @@ import com.zfkirke0109.threatscanner.engine.report.PackageReport
 import com.zfkirke0109.threatscanner.engine.report.PackageScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import com.zfkirke0109.threatscanner.engine.rules.RuleSet
 import java.io.File
 import java.nio.file.AccessDeniedException
 import org.junit.After
@@ -43,6 +44,7 @@ class SplitInventoryTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private lateinit var store: EvidenceStore
     private val seed = DatabaseIdentity("echap", "426156175adc84af7fbdd41486c046f9ecb40436", "2026-10-20T19:19:33Z", 3228, 1)
+    private val noRules = RuleSet.parse("""{"format":"ats-rules-v1","revision":1,"rules":[]}""".toByteArray())
 
     @Before
     fun open() {
@@ -174,7 +176,7 @@ class SplitInventoryTest {
         install("org.example.a", 1, file("a.apk", "a\n").path)
         install("org.example.b", 1, file("b.apk", "b\n").path)
         val job = InventoryJob()
-        val scan = InventoryScan(context, InstalledArtifactSource(context.packageManager), { store }, opener = { path ->
+        val scan = InventoryScan(context, InstalledArtifactSource(context.packageManager), { store }, { noRules }, opener = { path ->
             if (path.endsWith("b.apk")) job.stop(Reason.CANCELLED)
             ApkFiles.open(path)
         })
@@ -190,7 +192,7 @@ class SplitInventoryTest {
     @Test
     fun withoutIndicatorDataNoAppIsChecked() {
         install(HARMLESS, 1, file("base.apk", "harmless base unit\n").path)
-        val scan = InventoryScan(context, InstalledArtifactSource(context.packageManager), { error("store failed") })
+        val scan = InventoryScan(context, InstalledArtifactSource(context.packageManager), { error("store failed") }, { noRules })
         val result = scan.run(InventoryJob())
         assertEquals(Reason.DATABASE_UNAVAILABLE, result.stopped)
         assertTrue(result.reports.isEmpty())
@@ -209,7 +211,7 @@ class SplitInventoryTest {
     }
 
     private fun check(opener: PackageScan.UnitOpener = ApkFiles): InventoryResult =
-        InventoryScan(context, InstalledArtifactSource(context.packageManager), { store }, opener = opener).run(InventoryJob())
+        InventoryScan(context, InstalledArtifactSource(context.packageManager), { store }, { noRules }, opener = opener).run(InventoryJob())
 
     private fun InventoryResult.report(name: String): PackageReport = reports.single { it.packageName == name }
 

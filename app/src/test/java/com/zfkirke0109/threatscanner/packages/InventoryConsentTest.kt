@@ -26,4 +26,15 @@ class InventoryConsentTest {
         assertTrue(InventoryConsent(prefs, notice = 1).given)
         assertFalse(InventoryConsent(prefs, notice = 2).given)
     }
+
+    /**
+     * Issue 10.5: the notice now names the signing certificates, permissions and declared services and receivers that a
+     * check reads. A user who accepted the first notice, which named only versions and APK files, is asked again.
+     */
+    @Test
+    fun consentToTheFirstNoticeDoesNotCoverTheCurrentOne() {
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("inventory", Context.MODE_PRIVATE).edit().putInt("notice_accepted", 1).commit()
+        assertFalse(InventoryConsent.of(app).given)
+    }
 }

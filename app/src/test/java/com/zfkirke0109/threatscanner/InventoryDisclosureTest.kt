@@ -132,12 +132,16 @@ class InventoryDisclosureTest {
 
     private companion object {
         const val VISIBLE_APPS_NOTICE = "To look for known malware, this app reads the list of apps installed for this user " +
-            "that Android lets it see, with each app's version and APK files. It compares the SHA-256 digest of each APK " +
-            "file with the indicator data on this phone.\n\nThe check runs only on this phone, and only when you start it. " +
-            "This app does not save, upload or share the list of apps or the results."
+            "that Android lets it see. For each app it reads the version, the signing certificates, the permissions the " +
+            "app requests, the services and receivers it declares, and its APK files. It compares the SHA-256 digest of " +
+            "each APK file with the indicator data on this phone, and the rest with the rules that come with this app." +
+            "\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share " +
+            "the list of apps or the results."
         const val ALL_APPS_NOTICE = "To look for known malware, this app reads the list of every app installed for this " +
-            "user, with each app's version and APK files. It compares the SHA-256 digest of each APK file with the " +
-            "indicator data on this phone.\n\nThe check runs only on this phone, and only when you start it. This app " +
-            "does not save, upload or share the list of apps or the results."
+            "user. For each app it reads the version, the signing certificates, the permissions the app requests, the " +
+            "services and receivers it declares, and its APK files. It compares the SHA-256 digest of each APK file with " +
+            "the indicator data on this phone, and the rest with the rules that come with this app.\n\nThe check runs " +
+            "only on this phone, and only when you start it. This app does not save, upload or share the list of apps or " +
+            "the results."
     }
 }

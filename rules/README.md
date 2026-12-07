@@ -1,6 +1,6 @@
 # Rules
 
-`rules.json` holds the project's declarative detection rules in the `ats-rules-v1` format (issue 10.2). The engine's `RuleSet` reads it on the phone and `tools/check_rules.py` reads it on the host and in CI. The shared vectors in `tests/rule-vectors` hold both readers to the same answers. The build copies `rules.json` into the APK, and the app checks each picked file against it (issue 10.4), as `tools/scan.py` does on the host. A report names the revision it was checked against, and a rule set that cannot be read stops the scan with no verdict. A rule set is data that an allowlisted interpreter reads, never code. A matching rule only supplies evidence, and the engine's evidence table (`EvidencePolicy`) decides the verdict, so no rule can set one.
+`rules.json` holds the project's declarative detection rules in the `ats-rules-v1` format (issue 10.2). The engine's `RuleSet` reads it on the phone and `tools/check_rules.py` reads it on the host and in CI. The shared vectors in `tests/rule-vectors` hold both readers to the same answers. The build copies `rules.json` into the APK, and the app checks each picked file against it (issue 10.4), as `tools/scan.py` does on the host. Since issue 10.5 the app checks installed apps against it too. A report names the revision it was checked against, and a rule set that cannot be read stops the scan with no verdict. A rule set is data that an allowlisted interpreter reads, never code. A matching rule only supplies evidence, and the engine's evidence table (`EvidencePolicy`) decides the verdict, so no rule can set one.
 
 No reviewed production rules exist yet, so the shipped set is empty. Admitting a rule is a maintainer decision that needs reviewed, redistributable evidence.
 
@@ -44,6 +44,18 @@ Dates are `yyyy-mm-dd` from 2000 to 2099 and must exist.
 | `package-name` | `package` | A verified package with that name. |
 | `permission` | `permission` | An APK that declares that permission. |
 | `manifest` | `signal`: `accessibility-service`, `device-admin`, `notification-listener`, `input-method` or `vpn-service` | An APK that declares that kind of component, which the platform binds to through its system permission. |
+
+## What each scan reads
+
+| Scan | Decided as | Facts for the rules |
+|---|---|---|
+| A picked file | A file | Its SHA-256. |
+| A picked APK whose signature verified | The release it declares | Its SHA-256, and the package name, exact current signers and version code that its signature covers, as apksig verified them on the bytes hashed. Its permissions and manifest are not read yet. |
+| An installed app's base APK | The release that Android verified when it installed the app, if Android reports verified signers for a valid package name | Its SHA-256, that release, the permissions the app requests, and the manifest signals of every service and receiver it declares, enabled or not, because an app can enable its own components at any time. |
+| An installed app's split | A file | Its SHA-256. A package's release and manifest are decided once, with its base APK. |
+| `tools/scan.py` on the host | A file | Its SHA-256. |
+
+A `permission` rule matches a permission the app requests in its manifest. A `manifest` signal is a service, or for `device-admin` a receiver, protected by the system permission through which Android binds that kind of component, such as `android.permission.BIND_ACCESSIBILITY_SERVICE`; the same permission on another kind of component is not the signal. A check of installed apps decides every package as of the time the check started, so a rule that expires during the check applies to the whole check.
 
 Only `exact-hash` and `release` evidence can reach high confidence, and only with a promoting review from an independence group other than the source's. Signer, package-name, permission and manifest rules are review signals: a permission or a package name alone never reaches high confidence. Facts a scan did not read match nothing, so a permission rule never matches a file that is not an APK.
 

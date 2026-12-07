@@ -12,7 +12,7 @@
     <string name="unreadable">The document could not be read. Coverage is incomplete.</string>
     <string name="stalled">The provider stopped sending data before the end of the file. Coverage is incomplete.</string>
     <string name="unavailable">The document is no longer available. Choose it again. Coverage is incomplete.</string>
-    <string name="seed_failed">The local indicator database could not be verified or opened. No verdict is available.</string>
+    <string name="seed_failed">The local indicator database could not be verified or opened, or the project\'s rules could not be read. No verdict is available.</string>
     <string name="changed">The app changed while it was being checked, for example during an update. Check again. Coverage is incomplete.</string>
     <string name="oversize">This file exceeds the 256 MiB scan limit. Coverage is incomplete.</string>
     <string name="marker">Harmless project self-test marker recognized.</string>
@@ -86,8 +86,8 @@
     <string name="apps_ready">Checks the APK files of the apps installed for this user that this app can see. The check runs on this phone only.</string>
     <!-- The prominent disclosure that Google Play requires before an app reads the list of installed apps. -->
     <string name="apps_disclosure_title">Check installed apps?</string>
-    <string name="apps_disclosure_visible">To look for known malware, this app reads the list of apps installed for this user that Android lets it see, with each app\'s version and APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
-    <string name="apps_disclosure_all">To look for known malware, this app reads the list of every app installed for this user, with each app\'s version and APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
+    <string name="apps_disclosure_visible">To look for known malware, this app reads the list of apps installed for this user that Android lets it see. For each app it reads the version, the signing certificates, the permissions the app requests, the services and receivers it declares, and its APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone, and the rest with the rules that come with this app.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
+    <string name="apps_disclosure_all">To look for known malware, this app reads the list of every app installed for this user. For each app it reads the version, the signing certificates, the permissions the app requests, the services and receivers it declares, and its APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone, and the rest with the rules that come with this app.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
     <string name="apps_disclosure_allow">Allow and check</string>
     <string name="apps_disclosure_decline">Not now</string>
     <string name="apps_listing">Listing installed apps…</string>
@@ -95,7 +95,7 @@
     <string name="apps_stopping">Stopping after the current app…</string>
     <string name="apps_interrupted">The check of installed apps was interrupted. Check again.</string>
     <string name="apps_list_failed">The list of installed apps could not be read. No app was checked.</string>
-    <string name="apps_no_data">The local indicator data could not be opened. No app was checked.</string>
+    <string name="apps_no_data">The local indicator data could not be opened, or the project\'s rules could not be read. No app was checked.</string>
     <string name="apps_stopped_cancelled">You stopped the check before it finished.</string>
     <string name="apps_stopped_timed_out">The check stopped at its time limit.</string>
     <string name="apps_stopped">The check stopped before it finished.</string>

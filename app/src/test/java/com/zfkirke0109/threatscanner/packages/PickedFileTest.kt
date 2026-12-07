@@ -93,6 +93,55 @@ class PickedFileTest {
         assertEquals(emptyList<String>(), leftovers())
     }
 
+    /** A release of the test package signed by key A, the signer A, and the test package's name: rules only an app matches. */
+    private val releaseRules: RuleSet by lazy {
+        val a = set(A).digests().single()
+        RuleSet.parse(
+            listOf(
+                appRule("release-rule", "release", "malware", """{"package":"$PACKAGE","signers":["$a"],"min_version":1,"max_version":1}"""),
+                appRule("signer-rule", "signer", "pua", """{"certificate":"$a"}"""),
+                appRule("name-rule", "package-name", "pua", """{"package":"$PACKAGE"}"""),
+            ).joinToString(",", """{"format":"ats-rules-v1","revision":9,"rules":[""", "]}").toByteArray(),
+        )
+    }
+
+    private fun appRule(id: String, kind: String, category: String, match: String) =
+        """{"id":"$id","version":1,"kind":"$kind","category":"$category","explanation":"A synthetic $kind rule.",""" +
+            """"source":"lab","group":"lab","match":$match}"""
+
+    /**
+     * Issue 10.5: a picked APK whose signature verified is decided again as the release it declares, with its package
+     * name, its exact current signers and its version code, which that signature covers. A release, signer or
+     * package-name rule can then match it.
+     */
+    @Test fun aVerifiedApkIsCheckedAsItsRelease() {
+        val result = check(signed("good.apk", A), rules = { releaseRules })
+        assertEquals(listOf("release-rule:v1", "signer-rule:v1", "name-rule:v1"), result.report.evidence.map { it.evidenceId })
+        assertEquals(Verdict.REVIEW, result.report.verdict)
+        assertEquals(9L, result.report.rules)
+        assertEquals(verified(A), result.apk)
+    }
+
+    /** Without a verified signature, a valid declared name and a version, a picked APK is only a file to the rules. */
+    @Test fun anApkThatIsNotAVerifiedReleaseIsOnlyAFile() {
+        val apk = signed("good.apk", A)
+        val identity = SignerIdentity.verified(set(A), emptyList())
+        listOf(
+            ApkInspection.Checked(SignerIdentity.unsigned(), PACKAGE, 1),
+            ApkInspection.Checked(SignerIdentity.invalid(), PACKAGE, 1),
+            ApkInspection.Checked(identity, null, 1),
+            ApkInspection.Checked(identity, PACKAGE, null),
+            ApkInspection.Checked(identity, "1$PACKAGE", 1),
+            ApkInspection.NotChecked(Reason.TIMED_OUT),
+        ).forEach { inspection ->
+            val result = check(apk, rules = { releaseRules }) { _, _ -> inspection }
+            assertEquals(inspection.toString(), Verdict.NO_KNOWN_MATCH, result.report.verdict)
+            assertEquals(inspection.toString(), emptyList<String>(), result.report.evidence.map { it.evidenceId })
+            assertEquals(inspection.toString(), 9L, result.report.rules)
+            assertEquals(ApkCheck.Inspected(inspection), result.apk)
+        }
+    }
+
     @Test fun aSignedApkIsCheckedOnTheBytesThatWereHashed() {
         val apk = signed("good.apk", A)
         var inspected: File? = null

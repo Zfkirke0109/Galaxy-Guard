@@ -34,7 +34,12 @@ class InventoryViewModel(private val app: Application, saved: SavedStateHandle) 
     }
 
     fun check() {
-        val scan = InventoryScan(app, InstalledArtifactSource(app.packageManager), { (app as ThreatScannerApp).evidence.store() })
+        val scan = InventoryScan(
+            app,
+            InstalledArtifactSource(app.packageManager),
+            { (app as ThreatScannerApp).evidence.store() },
+            { (app as ThreatScannerApp).rules },
+        )
         controller.start { job, progress -> scan.run(job, progress) }
     }
 

@@ -48,7 +48,7 @@ class InventoryTextTest {
                 listOf(clean(4), ScanReport.incomplete(Reason.UNAVAILABLE, 0, db)),
             ),
         )
-        val result = InventoryResult(InventoryScope(visible = 5, allApps = false), reports, Reason.CANCELLED, db)
+        val result = InventoryResult(InventoryScope(visible = 5, allApps = false), reports, Reason.CANCELLED, db, 9)
         assertEquals(
             """
             You stopped the check before it finished.
@@ -66,6 +66,7 @@ class InventoryTextTest {
             org.example.partial: split “config.arm64_v8a” not read (file missing).
 
             Checked against generation 2: alpha revision rev-alpha, 2026-11-30T00:00:00Z.
+            Project rules: revision 9
             In scope: only the 5 installed apps that Android lets this version of the app see. Apps hidden from it are not covered.
             Apps in another profile or user, such as a work profile or Secure Folder, are not in scope.
             """.trimIndent(),
@@ -79,7 +80,7 @@ class InventoryTextTest {
             PackageReport.of(snapshot("org.example.a", 1), listOf(clean(1))),
             PackageReport.of(snapshot("org.example.b", 2, "feature"), listOf(clean(2), clean(3))),
         )
-        val result = InventoryResult(InventoryScope(visible = 2, allApps = true), reports, null, db)
+        val result = InventoryResult(InventoryScope(visible = 2, allApps = true), reports, null, db, 9)
         assertEquals(
             """
             Checked completely: 2 of 2
@@ -87,6 +88,7 @@ class InventoryTextTest {
             No checked APK file matches the indicator data.
 
             Checked against generation 2: alpha revision rev-alpha, 2026-11-30T00:00:00Z.
+            Project rules: revision 9
             In scope: every app installed for this user (2).
             Apps in another profile or user, such as a work profile or Secure Folder, are not in scope.
             """.trimIndent(),
@@ -100,7 +102,7 @@ class InventoryTextTest {
             snapshot("org.example.found", 4, "a", "b"),
             listOf(ScanReport.incomplete(Reason.ACCESS_DENIED, 0, db), listed(5), ScanReport.incomplete(Reason.OVERSIZE, 0, db)),
         )
-        val result = InventoryResult(InventoryScope(visible = 1, allApps = true), listOf(found), Reason.TIMED_OUT, db)
+        val result = InventoryResult(InventoryScope(visible = 1, allApps = true), listOf(found), Reason.TIMED_OUT, db, 9)
         assertEquals(
             """
             The check stopped at its time limit.
@@ -115,6 +117,7 @@ class InventoryTextTest {
             org.example.found: base APK not read (access denied); split “b” not read (larger than 256 MiB).
 
             Checked against generation 2: alpha revision rev-alpha, 2026-11-30T00:00:00Z.
+            Project rules: revision 9
             In scope: every app installed for this user (1).
             Apps in another profile or user, such as a work profile or Secure Folder, are not in scope.
             """.trimIndent(),
@@ -138,7 +141,7 @@ class InventoryTextTest {
             )),
             PackageReport.of(snapshot("org.example.ads", 4), listOf(ScanReport.complete(Verdict.REVIEW, digest(3), 10, db, listOf(store)))),
         )
-        val result = InventoryResult(InventoryScope(visible = 3, allApps = true), reports, null, db)
+        val result = InventoryResult(InventoryScope(visible = 3, allApps = true), reports, null, db, 9)
         assertEquals(
             """
             Checked completely: 3 of 3
@@ -159,7 +162,28 @@ class InventoryTextTest {
             SHA-256 ${digest(3)}
 
             Checked against generation 2: alpha revision rev-alpha, 2026-11-30T00:00:00Z.
+            Project rules: revision 9
             In scope: every app installed for this user (3).
+            Apps in another profile or user, such as a work profile or Secure Folder, are not in scope.
+            """.trimIndent(),
+            render(InventoryState.Done(result)),
+        )
+    }
+
+    /** Issue 10.5: a result names the revision of the project's rules its apps were checked against, or says there was none. */
+    @Test
+    fun aResultSaysWhetherItsAppsWereCheckedAgainstTheRules() {
+        val reports = listOf(PackageReport.of(snapshot("org.example.a", 1), listOf(clean(1))))
+        val result = InventoryResult(InventoryScope(visible = 1, allApps = true), reports, null, db, null)
+        assertEquals(
+            """
+            Checked completely: 1 of 1
+
+            No checked APK file matches the indicator data.
+
+            Checked against generation 2: alpha revision rev-alpha, 2026-11-30T00:00:00Z.
+            Project rules: not checked
+            In scope: every app installed for this user (1).
             Apps in another profile or user, such as a work profile or Secure Folder, are not in scope.
             """.trimIndent(),
             render(InventoryState.Done(result)),
@@ -177,8 +201,11 @@ class InventoryTextTest {
         assertEquals("Stopping after the current app…", render(InventoryState.Busy(3, 10, stopping = true)))
         assertEquals("The check of installed apps was interrupted. Check again.", render(InventoryState.Failed(Reason.INTERRUPTED)))
         assertEquals("The list of installed apps could not be read. No app was checked.", render(InventoryState.Failed(Reason.READ_ERROR)))
-        val noData = InventoryResult(InventoryScope(visible = 4, allApps = true), emptyList(), Reason.DATABASE_UNAVAILABLE, null)
-        assertEquals("The local indicator data could not be opened. No app was checked.", render(InventoryState.Done(noData)))
+        val noData = InventoryResult(InventoryScope(visible = 4, allApps = true), emptyList(), Reason.DATABASE_UNAVAILABLE, null, null)
+        assertEquals(
+            "The local indicator data could not be opened, or the project's rules could not be read. No app was checked.",
+            render(InventoryState.Done(noData)),
+        )
     }
 
     @Test

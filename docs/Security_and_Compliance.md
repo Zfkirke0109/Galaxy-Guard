@@ -2,7 +2,7 @@
 
 As of 2026-12-06, branch `work/execution` after issue 09.5. This is the project's own review against public standards. **It is not a certification.** No external lab has assessed the app, and the app has not run on a device in this environment (see `docs/Status.md`).
 
-The app hashes files that the user chooses and, in a check that the user starts, the APK files of installed apps. It does this on the device and compares the digests with indicator data. For a chosen file that is an APK, it also checks the signature on a private copy of the bytes it hashed and names the signers (issue 09.5). The data is bundled, and a configured build updates it from a signed repository. The app has no accounts, analytics or uploads.
+The app hashes files that the user chooses and, in a check that the user starts, the APK files of installed apps. It does this on the device and compares the digests with indicator data. For a chosen file that is an APK, it also checks the signature on a private copy of the bytes it hashed and names the signers (issue 09.5). It checks each file and each installed app against the project's rules, which ship in the APK; for an installed app those rules can use its version, the signers Android verified, the permissions it requests and the services and receivers it declares (issue 10.5). The data is bundled, and a configured build updates it from a signed repository. The app has no accounts, analytics or uploads.
 
 ## OWASP MASVS self-check
 
@@ -47,7 +47,7 @@ WorkManager also merges `FOREGROUND_SERVICE` and `SystemForegroundService`. Both
 
 ## Privacy and data flows
 
-- **On the device only.** The bytes of chosen files, their digests and scan results. For a chosen file that starts like an APK, a private copy in the app's cache while its signature is checked, deleted when the check ends; the screen's saved state keeps only that an APK was checked, never the name or signers read from it. Update status and preferences. During a check of installed apps, the list of packages with their versions and APK paths, the digests and the results, all in memory. Consent to that check, kept as one number. None of these are backed up or transferred.
+- **On the device only.** The bytes of chosen files, their digests and scan results. For a chosen file that starts like an APK, a private copy in the app's cache while its signature is checked, deleted when the check ends; the screen's saved state keeps only that an APK was checked, never the name or signers read from it. Update status and preferences. During a check of installed apps, the list of packages with their versions, APK paths, signing certificates, requested permissions and the kinds of service and receiver they declare, the digests and the results, all in memory. Consent to that check, kept as one number. None of these are backed up or transferred.
 - **To the update host.** In a configured build only: HTTPS GET requests for TUF metadata and the targets that a catalog names. There is no request body, cookie or identifier; requests name only files of the public repository. The host learns each request's IP address and time.
 - **Disclosure.** Whether the Play Data safety form must declare collection depends on what the production host keeps, for example IP addresses in its access logs. That is a maintainer decision. A host that keeps no access logs is the simplest case.
 

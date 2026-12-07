@@ -21,6 +21,7 @@ public final class EngineSelfTest {
     static final Class<?>[] SUITES = {
         DigestScannerTest.class,
         PackageScanTest.class,
+        PackageRulesTest.class,
         ScanReportTest.class,
         SignerSetTest.class,
         PackageIdentityTest.class,

@@ -21,7 +21,8 @@ class InventoryConsent(private val prefs: SharedPreferences, private val notice:
     }
 
     companion object {
-        const val NOTICE = 1
+        /** Issue 10.5: the notice names the signers, permissions and declared components that a check reads. */
+        const val NOTICE = 2
         private const val PREFERENCES = "inventory"
         private const val ACCEPTED = "notice_accepted"
 

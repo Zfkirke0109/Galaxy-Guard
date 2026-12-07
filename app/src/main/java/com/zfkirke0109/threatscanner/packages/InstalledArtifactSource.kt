@@ -10,12 +10,15 @@ import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
 import com.zfkirke0109.threatscanner.engine.identity.SignerSet
 import com.zfkirke0109.threatscanner.engine.report.PackageScan
 import com.zfkirke0109.threatscanner.engine.report.PackageSnapshot
+import com.zfkirke0109.threatscanner.engine.rules.ManifestSignal
 
 /**
  * Issue 08: the installed packages of this user that Android shows this app. A snapshot records a package's version,
  * last update time, the paths of its base APK and every split and, since issue 09.3, the signers that Android verified
- * when it installed the package, so a check can tell whether the package changed while it was read. Names and paths come from the platform; they are compared and opened, never interpreted.
- * Apps in other profiles or users, such as a work profile or Secure Folder, are never listed.
+ * when it installed the package, so a check can tell whether the package changed while it was read. Since issue 10.5
+ * it also records the permissions the package requests and the manifest signals of the services and receivers it
+ * declares, for the project's rules. Names, paths and permissions come from the platform; they are compared and
+ * opened, never interpreted. Apps in other profiles or users, such as a work profile or Secure Folder, are never listed.
  */
 class InstalledArtifactSource(private val packages: PackageManager) : PackageScan.Packages {
     /** The names of the visible packages, sorted. */
@@ -23,7 +26,11 @@ class InstalledArtifactSource(private val packages: PackageManager) : PackageSca
 
     override fun snapshot(packageName: String): PackageSnapshot? {
         val info = try {
-            packageInfo(packageName)
+            // Services and receivers are asked for apart, so that no reply carries every component of a large package.
+            packageInfo(packageName, SIGNERS_AND_PERMISSIONS).apply {
+                services = packageInfo(packageName, SERVICES).services
+                receivers = packageInfo(packageName, RECEIVERS).receivers
+            }
         } catch (_: PackageManager.NameNotFoundException) {
             return null
         }
@@ -40,11 +47,11 @@ class InstalledArtifactSource(private val packages: PackageManager) : PackageSca
             installedBeforeTiramisu()
         }
 
-    private fun packageInfo(name: String): PackageInfo =
+    private fun packageInfo(name: String, flags: Int): PackageInfo =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packages.getPackageInfo(name, PackageManager.PackageInfoFlags.of(SIGNERS.toLong()))
+            packages.getPackageInfo(name, PackageManager.PackageInfoFlags.of(flags.toLong()))
         } else {
-            packageInfoBeforeTiramisu(name)
+            packageInfoBeforeTiramisu(name, flags)
         }
 
     @SuppressLint("QueryPermissionsNeeded")
@@ -52,13 +59,20 @@ class InstalledArtifactSource(private val packages: PackageManager) : PackageSca
     private fun installedBeforeTiramisu(): List<PackageInfo> = packages.getInstalledPackages(0)
 
     @Suppress("DEPRECATION")
-    private fun packageInfoBeforeTiramisu(name: String): PackageInfo = packages.getPackageInfo(name, SIGNERS)
+    private fun packageInfoBeforeTiramisu(name: String, flags: Int): PackageInfo = packages.getPackageInfo(name, flags)
 
     companion object {
-        /** Asks for the certificates that Android verified when it installed the package. */
-        private const val SIGNERS = PackageManager.GET_SIGNING_CERTIFICATES
+        /** The certificates that Android verified when it installed the package, and the permissions it requests. */
+        private const val SIGNERS_AND_PERMISSIONS = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_PERMISSIONS
 
-        /** The package as installed, or null when it has no base APK to read. Splits keep the platform's order. */
+        /** The services and receivers that a package declares, disabled ones too: an app can enable its own at any time. */
+        private const val SERVICES = PackageManager.GET_SERVICES or PackageManager.MATCH_DISABLED_COMPONENTS
+        private const val RECEIVERS = PackageManager.GET_RECEIVERS or PackageManager.MATCH_DISABLED_COMPONENTS
+
+        /**
+         * The package as installed, or null when it has no base APK to read. Splits keep the platform's order. A package
+         * that requests no permission or declares no service or receiver has none: Android was asked for them.
+         */
         fun snapshotOf(info: PackageInfo): PackageSnapshot? {
             val app = info.applicationInfo ?: return null
             val base = app.sourceDir ?: return null
@@ -66,7 +80,14 @@ class InstalledArtifactSource(private val packages: PackageManager) : PackageSca
             val paths = app.splitSourceDirs.orEmpty()
             check(names.size == paths.size) { "${info.packageName} lists ${names.size} split names and ${paths.size} split paths" }
             val splits = names.indices.map { PackageSnapshot.Split(names[it], paths[it]) }
-            return PackageSnapshot(info.packageName, info.longVersionCode, info.lastUpdateTime, base, splits, signersOf(info.signingInfo))
+            val signals = ManifestSignal.declaredBy(
+                info.services.orEmpty().mapNotNull { it.permission },
+                info.receivers.orEmpty().mapNotNull { it.permission },
+            )
+            val permissions = info.requestedPermissions.orEmpty().filterNotNull().toSet()
+            return PackageSnapshot(
+                info.packageName, info.longVersionCode, info.lastUpdateTime, base, splits, signersOf(info.signingInfo), permissions, signals,
+            )
         }
 
         /**
