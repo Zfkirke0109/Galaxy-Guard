@@ -223,6 +223,26 @@ Done in 10.5: installed apps, and a picked APK whose signature verified, are che
 
 Steps: 11.1 engine `ArchiveReader`: bounded central-directory ZIP/APK parser (2,000 members, one nested level, 32 MiB/member, 128 MiB total, 100:1 ratio after 1 MiB, 30 s budget, STORE/DEFLATE only) with explicit events for duplicates, ambiguous names, encryption, unsupported methods, symlinks and budgets; 11.2 `TreeScanner` for SAF folders; 11.3 evidence-details screen, system App Info action, false-positive report preview. **Failing tests.** `ArchiveBudgetTest` (benign nested, duplicate, encrypted, oversize, truncated), `ReviewActionTest` (match + skipped member survive rendering and export).
 
+Refined in 11.1. The reader trusts only the central directory, and it reports every way another reader could see something else without settling it. The file must end with exactly one end record, whose comment reaches the end of the file. The directory must be on disk 0 where that record says, end where the record begins and hold exactly the entries it declares; otherwise the archive is `NOT_READABLE` and nothing in it is listed. ZIP64 records are not read: an archive or an entry that needs them is reported as `ZIP64`. The directory is read as a stream, and one check lists at most 2,000 entries in all, nested archives' entries and directory entries included; the rest are not listed (`MEMBER_LIMIT`). Each entry's local header is compared with the directory: name, flags, method, checksum and sizes. A header that announces a data descriptor may leave the last three zero, and the descriptor must then give them. A disagreement is `HEADER_MISMATCH`. The entries, with an APK Signing Block whose two size fields and magic agree, must account for every byte before the directory exactly once. Bytes that no entry accounts for are `UNREFERENCED_DATA`, judged only when every entry is listed and placed, and entries that share bytes are `OVERLAPPING_DATA`. A name is `AMBIGUOUS_NAME` when readers can take it differently:
+- bytes past ASCII without the UTF-8 flag, or invalid UTF-8;
+- an empty, absolute or drive path, or a backslash;
+- an empty, "." or ".." part;
+- a control, formatting, line-separator or paragraph-separator character;
+- more than 4,096 bytes, shown by its first 4,096 and an ellipsis;
+- a Unicode Path field in either header that gives another name;
+- a trailing slash on an entry that is not an empty directory.
+
+Two entries whose names have the same bytes are `DUPLICATE_NAME`. Unix file types count only in attributes written by Unix or macOS. A member is read only under all of these conditions:
+- it is stored or deflated;
+- it is not encrypted (flags 0x1, 0x40 or 0x2000, or WinZip AES);
+- it is not a link or a special file;
+- it is on disk 0;
+- its declared size is within 32 MiB.
+
+It is expanded 64 KiB at a time, and each step's bytes are counted as they are produced. Past the declared size it is `DAMAGED`. Past 100 times its stored size, once 1 MiB has expanded, it is `RATIO`. Its deflate stream must end exactly where its stored bytes do. Before each member is read, its declared size is checked against what is left of the 128 MiB total; once one does not fit, no later member is read (`TOTAL_LIMIT`). A member whose bytes start as a ZIP file does is listed one level down, from a copy held in memory. One level further down, such a member is hashed as a file, and its contents are marked `TOO_DEEP`. A member read whole whose CRC-32 differs from the directory's keeps its digest, which describes the bytes read, and is marked `CRC_MISMATCH`. Cancellation, an interrupted thread, the 30-second clock and a read error stop the check, and every member not read by then carries that reason. A listing is complete only when every member was read whole and nothing about the archive or any member is ambiguous.
+
+Done in 11.1, first part: the engine's `ArchiveReader`, as described above, with `ArchiveListing`, `ArchiveEvent` and `ArchiveSource`. `ArchiveBudgetTest` builds every archive from harmless text at test time. Its 35 tests include a pass over 6,000 randomly damaged archives, which must never throw. Names are returned as the archive gives them, flagged when ambiguous, so whatever shows one must make control and formatting characters visible. No scan uses the reader yet. Next in 11.1: each member that was read whole is decided as a file against the same database and rules as a picked file, and the archive's report keeps a finding with partial coverage when some members were not read.
+
 ### Issue 12 · Measure accuracy (depends on 07, 10, 11)
 
 Steps: 12.1 `evaluate.py` cohorts, categories, known/unseen slices, cluster bootstrap by independence group; 12.2 leakage audit (holdout hashes vs frozen feed and dev cohort); 12.3 `evaluation/dataset-card.md`, minimized results schema; 12.4 `EvaluationContractTest`. **Acceptance.** Tooling reconstructs denominators and intervals. **External.** A real blinded evaluation needs an independent licensed corpus; until then no accuracy figure is claimed and release status stays beta.
