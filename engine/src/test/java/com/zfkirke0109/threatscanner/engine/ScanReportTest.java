@@ -4,6 +4,7 @@ import static com.zfkirke0109.threatscanner.engine.Check.equal;
 import static com.zfkirke0109.threatscanner.engine.Check.fails;
 import static com.zfkirke0109.threatscanner.engine.Check.that;
 
+import com.zfkirke0109.threatscanner.engine.policy.Decision;
 import com.zfkirke0109.threatscanner.engine.report.Coverage;
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity;
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan;
@@ -16,7 +17,10 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -61,6 +65,9 @@ public final class ScanReportTest {
         equal(null, clean.reason, "complete scans have no reason");
         that(clean.evidence.isEmpty(), "no evidence for no match");
         equal(DB, clean.database, "database identity is stamped");
+        for (ScanReport report : List.of(marker, listed, clean)) {
+            equal(Set.of(), report.flags, "nothing more to say: " + report.verdict);
+        }
     }
 
     /** Issue 10.1: the test marker listed by a source is a disagreement, not a self-test that hides the listing. */
@@ -70,6 +77,55 @@ public final class ScanReportTest {
         equal(List.of(new Evidence("echap", DigestScanner.SELF_TEST, Evidence.EXACT_HASH, "surveillance-associated"),
                 DocumentScan.SELF_TEST_EVIDENCE), report.evidence, "both sides, the source's record first");
         equal(Coverage.COMPLETE, report.coverage, "a disagreement is still a complete scan");
+        equal(Set.of(Decision.Flag.DISAGREEMENT), report.flags, "issue 10.3: the report says the sources disagree");
+    }
+
+    /**
+     * Issue 10.3: a report carries what else its decision says, and only what fits its verdict. A disagreement is a
+     * review with both sides as evidence; an exception covers threat evidence; a withdrawal or a set-aside can go with
+     * any verdict, even no known match. A stopped scan has no decision, so it has nothing more to say.
+     */
+    public static void testFlagsFitTheVerdict() throws Exception {
+        Evidence listing = new Evidence("echap", ABC, Evidence.EXACT_HASH, "surveillance-associated");
+        List<Evidence> bothSides = List.of(listing, DocumentScan.SELF_TEST_EVIDENCE);
+        Set<Decision.Flag> disagreement = EnumSet.of(Decision.Flag.DISAGREEMENT);
+        equal(disagreement, ScanReport.complete(Verdict.REVIEW, ABC, 3, DB, bothSides, disagreement).flags,
+            "a review with both sides");
+        fails(IllegalArgumentException.class,
+            () -> ScanReport.complete(Verdict.REVIEW, ABC, 3, DB, List.of(listing), disagreement));
+        fails(IllegalArgumentException.class,
+            () -> ScanReport.complete(Verdict.HIGH_CONFIDENCE, ABC, 3, DB, bothSides, disagreement));
+        fails(IllegalArgumentException.class,
+            () -> ScanReport.complete(Verdict.SELF_TEST, ABC, 3, DB, bothSides, disagreement));
+
+        Set<Decision.Flag> excepted = EnumSet.of(Decision.Flag.EXCEPTED);
+        for (Verdict verdict : List.of(Verdict.REVIEW, Verdict.HIGH_CONFIDENCE)) {
+            equal(excepted, ScanReport.complete(verdict, ABC, 3, DB, List.of(listing), excepted).flags,
+                "an exception covers threat evidence: " + verdict);
+        }
+        fails(IllegalArgumentException.class, () -> ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), excepted));
+        fails(IllegalArgumentException.class,
+            () -> ScanReport.complete(Verdict.SELF_TEST, ABC, 3, DB, List.of(DocumentScan.SELF_TEST_EVIDENCE), excepted));
+
+        Set<Decision.Flag> corrected = EnumSet.of(Decision.Flag.WITHDRAWN, Decision.Flag.SET_ASIDE);
+        equal(corrected, ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), corrected).flags,
+            "a withdrawal or a set-aside can leave no known match");
+        fails(NullPointerException.class, () -> ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), null));
+        equal(Set.of(), ScanReport.complete(Verdict.REVIEW, ABC, 3, DB, List.of(listing)).flags, "none unless given");
+        equal(Set.of(), ScanReport.incomplete(Reason.CANCELLED, 0, DB).flags, "a stopped scan has none");
+
+        Set<Decision.Flag> given = new HashSet<>(corrected);
+        ScanReport report = ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), given);
+        given.clear();
+        equal(corrected, report.flags, "the report keeps its own copy");
+        fails(UnsupportedOperationException.class, () -> report.flags.add(Decision.Flag.EXCEPTED));
+        that(!report.equals(ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of())),
+            "reports that say different things differ");
+        equal(report, ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), EnumSet.copyOf(corrected)),
+            "and reports that say the same are equal");
+        equal(report.hashCode(),
+            ScanReport.complete(Verdict.NO_KNOWN_MATCH, ABC, 3, DB, List.of(), EnumSet.copyOf(corrected)).hashCode(),
+            "with the same hash code");
     }
 
     /** Every source ID the evidence store accepts names its evidence, underscores included. */

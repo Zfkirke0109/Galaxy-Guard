@@ -105,7 +105,8 @@ public final class DocumentScan {
         if (hit.listed) observations.add(listing);
         Decision decision =
             EvidencePolicy.decide(Subject.file(digest), observations, Set.of(), List.of(), System.currentTimeMillis());
-        return ScanReport.complete(decision.verdict, digest, bytes, hit.database, decision.reportEvidence());
+        return ScanReport.complete(decision.verdict, digest, bytes, hit.database, decision.reportEvidence(),
+            decision.flags);
     }
 
     private static ScanReport stopped(Reason reason, Counting counted, BooleanSupplier cancelled) {

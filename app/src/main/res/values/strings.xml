@@ -16,7 +16,6 @@
     <string name="changed">The app changed while it was being checked, for example during an update. Check again. Coverage is incomplete.</string>
     <string name="oversize">This file exceeds the 256 MiB scan limit. Coverage is incomplete.</string>
     <string name="marker">Harmless project self-test marker recognized.</string>
-    <string name="listed">Review this file. Its exact hash appears in the Échap surveillance-app dataset. This association alone does not establish malicious use.</string>
     <string name="no_match">No known match in this database. The whole-file hash was checked. Other threats may be present.</string>
     <string name="high_confidence">High-confidence finding from independently reviewed evidence. Review the details before acting.</string>
     <string name="details">%1$s\n\nSHA-256\n%2$s\n\nCoverage: whole file, %3$s read\nDatabase checked: Échap · %4$s\nSource revision: %5$s\nSource commit date: %6$s</string>
@@ -24,6 +23,31 @@
         <item quantity="one">%d indicator</item>
         <item quantity="other">%d indicators</item>
     </plurals>
+    <!-- Issue 10.3: a review names every category of threat in its evidence, the most serious first, and says when its
+         sources disagree. Each piece of evidence is one line: its category, how much it pins down, its source and,
+         unless it is the file's own digest, its record. Sources and records are data, shown as plain text. -->
+    <string name="review">Review this file.</string>
+    <string name="review_disagreement">Its sources disagree, so this is neither a confirmed finding nor a clean result. Both sides are listed under Evidence.</string>
+    <string name="review_malware">A source labels it malware. No independent review has confirmed this.</string>
+    <string name="review_surveillance">A source associates it with surveillance apps (stalkerware or watchware). This association alone does not establish malicious use.</string>
+    <string name="review_pua">A source labels it potentially unwanted. That label alone does not say it is malicious.</string>
+    <string name="evidence">Evidence</string>
+    <string name="evidence_line">%1$s · %2$s · from %3$s</string>
+    <string name="evidence_line_record">%1$s · %2$s · from %3$s · record %4$s</string>
+    <string name="category_test_marker">Project self-test marker</string>
+    <string name="category_known_good">Known-good release</string>
+    <string name="category_surveillance">Surveillance-associated</string>
+    <string name="category_pua">Potentially unwanted</string>
+    <string name="category_malware">Malware</string>
+    <string name="strength_exact_hash">exact file hash</string>
+    <string name="strength_release">release: package, signers and version</string>
+    <string name="strength_signer">signing certificate</string>
+    <string name="strength_package_name">package name</string>
+    <string name="strength_permission">permission</string>
+    <string name="strength_manifest">manifest component</string>
+    <string name="flag_withdrawn">A source withdrew a record that matched. It is no longer counted.</string>
+    <string name="flag_set_aside">This is a release the project vetted as known good, so weaker signals that matched it were set aside: a signing certificate, package name, permission or manifest component.</string>
+    <string name="flag_excepted">An exception you set covers this evidence. It does not change the result.</string>
     <!-- A picked APK's signature check (issue 09.5). Digests are hexadecimal. The package name comes from the APK
          and is inserted as plain text, only when the APK is signed and Android would accept the name. -->
     <string name="apk_heading">App signature</string>
@@ -67,8 +91,9 @@
     <string name="apps_partial">Checked in part: %1$d</string>
     <string name="apps_failed">Could not be checked: %1$d</string>
     <string name="apps_not_reached">Not reached: %1$d</string>
-    <string name="apps_finding_review">Review: %1$s, version %2$d. Its %3$s is listed by %4$s.</string>
-    <string name="apps_finding_high_confidence">High confidence: %1$s, version %2$d. Its %3$s is listed by %4$s.</string>
+    <string name="apps_finding_review">Review: %1$s, version %2$d, %3$s.</string>
+    <string name="apps_finding_disagreement">Review, sources disagree: %1$s, version %2$d, %3$s.</string>
+    <string name="apps_finding_high_confidence">High confidence: %1$s, version %2$d, %3$s.</string>
     <string name="apps_finding_self_test">Self-test marker: %1$s, version %2$d. Its %3$s is the project\'s harmless test file.</string>
     <string name="apps_finding_digest">SHA-256 %1$s</string>
     <string name="apps_no_findings">No checked APK file matches the indicator data.</string>

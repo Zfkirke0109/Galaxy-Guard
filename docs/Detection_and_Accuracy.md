@@ -7,7 +7,7 @@ The starter computes SHA-256 over every byte of a selected document, up to 256 M
 | Evidence available | Starter or planned result | Evidence shown to the user |
 |---|---|---|
 | Exact project-owned QA marker | **Self-test** · implemented | Whole-file hash and fixture label. Exclude from threat metrics. |
-| Exact hash in the Échap seed | **Review** · implemented | Source, full digest, source revision and date. The source contains surveillance-related observations. |
+| Exact hash in the Échap seed | **Review** · implemented | Source, full digest, source revision and date, and the category: surveillance-associated, which alone does not establish malicious use. The source contains surveillance-related observations. |
 | Full hash computed with no matching entry | **No known match** · implemented | Completed check type and database revision. |
 | Read error, revoked grant, time/size limit or user cancellation | **Incomplete** · implemented for single-document reads | Reason for interruption. Discard any prefix digest. |
 | Strong exact evidence with an independently reviewed malicious label and rights to ship it | **High confidence** · planned | Evidence ID, scope, review date, category, source lineage and correction channel. |

@@ -1,6 +1,7 @@
 package com.zfkirke0109.threatscanner.packages
 
 import com.zfkirke0109.threatscanner.data.Snapshots.digest
+import com.zfkirke0109.threatscanner.engine.policy.Decision
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.Evidence
 import com.zfkirke0109.threatscanner.engine.report.PackageReport
@@ -8,6 +9,7 @@ import com.zfkirke0109.threatscanner.engine.report.PackageSnapshot
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import java.util.EnumSet
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,7 +56,8 @@ class InventoryTextTest {
             Could not be checked: 1
             Not reached: 1
 
-            Review: org.example.found, version 7. Its split “feature” is listed by alpha.
+            Review: org.example.found, version 7, split “feature”.
+            Surveillance-associated · exact file hash · from alpha
             SHA-256 ${digest(3)}
 
             Not fully checked:
@@ -103,7 +106,8 @@ class InventoryTextTest {
             Checked completely: 0 of 1
             Checked in part: 1
 
-            Review: org.example.found, version 4. Its split “a” is listed by alpha.
+            Review: org.example.found, version 4, split “a”.
+            Surveillance-associated · exact file hash · from alpha
             SHA-256 ${digest(5)}
 
             Not fully checked:
@@ -111,6 +115,47 @@ class InventoryTextTest {
 
             Checked against generation 2: alpha revision rev-alpha, 2026-11-30T00:00:00Z.
             In scope: every app installed for this user (1).
+            Apps in another profile or user, such as a work profile or Secure Folder, are not in scope.
+            """.trimIndent(),
+            render(InventoryState.Done(result)),
+        )
+    }
+
+    /** Issue 10.3: a finding says what its evidence is, whether its sources disagree, and what else was decided. */
+    @Test
+    fun aFindingSaysWhatItsEvidenceIsAndWhetherItsSourcesDisagree() {
+        val lab = Evidence("lab", "lab-77", Evidence.EXACT_HASH, "malware")
+        val store = Evidence("store", "store-12", Evidence.EXACT_HASH, "pua")
+        val reports = listOf(
+            PackageReport.of(snapshot("org.example.both", 2), listOf(
+                ScanReport.complete(Verdict.REVIEW, digest(1), 10, db, listOf(lab, store), EnumSet.of(Decision.Flag.DISAGREEMENT)),
+            )),
+            PackageReport.of(snapshot("org.example.known", 3), listOf(
+                ScanReport.complete(Verdict.HIGH_CONFIDENCE, digest(2), 10, db, listOf(lab), EnumSet.of(Decision.Flag.EXCEPTED)),
+            )),
+            PackageReport.of(snapshot("org.example.ads", 4), listOf(ScanReport.complete(Verdict.REVIEW, digest(3), 10, db, listOf(store)))),
+        )
+        val result = InventoryResult(InventoryScope(visible = 3, allApps = true), reports, null, db)
+        assertEquals(
+            """
+            Checked completely: 3 of 3
+
+            Review, sources disagree: org.example.both, version 2, base APK.
+            Malware · exact file hash · from lab · record lab-77
+            Potentially unwanted · exact file hash · from store · record store-12
+            SHA-256 ${digest(1)}
+
+            High confidence: org.example.known, version 3, base APK.
+            Malware · exact file hash · from lab · record lab-77
+            An exception you set covers this evidence. It does not change the result.
+            SHA-256 ${digest(2)}
+
+            Review: org.example.ads, version 4, base APK.
+            Potentially unwanted · exact file hash · from store · record store-12
+            SHA-256 ${digest(3)}
+
+            Checked against generation 2: alpha revision rev-alpha, 2026-11-30T00:00:00Z.
+            In scope: every app installed for this user (3).
             Apps in another profile or user, such as a work profile or Secure Folder, are not in scope.
             """.trimIndent(),
             render(InventoryState.Done(result)),

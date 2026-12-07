@@ -2,6 +2,7 @@ package com.zfkirke0109.threatscanner
 
 import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
 import com.zfkirke0109.threatscanner.engine.identity.SignerSet
+import com.zfkirke0109.threatscanner.engine.policy.Decision
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Evidence
@@ -11,6 +12,7 @@ import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.packages.ApkCheck
 import com.zfkirke0109.threatscanner.packages.ApkInspection
 import com.zfkirke0109.threatscanner.packages.DocumentResult
+import java.util.EnumSet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -111,6 +113,49 @@ class ScanControllerTest {
         c.start { DocumentResult(listed) }
         worker.runNext(); ui.drain()
         assertEquals(ScreenState.Done(listed), controller().state)
+    }
+
+    /** Issue 10.3: what the decision said is kept with its report. */
+    @Test fun processDeathKeepsWhatTheDecisionSaid() {
+        val listing = Evidence("echap", digest, Evidence.EXACT_HASH, "surveillance-associated")
+        val disagreement = ScanReport.complete(Verdict.REVIEW, digest, 69, db, listOf(listing, DocumentScan.SELF_TEST_EVIDENCE),
+            EnumSet.of(Decision.Flag.DISAGREEMENT))
+        val corrected = ScanReport.complete(Verdict.NO_KNOWN_MATCH, digest, 69, db, emptyList(),
+            EnumSet.of(Decision.Flag.WITHDRAWN, Decision.Flag.SET_ASIDE))
+        for (report in listOf(disagreement, corrected)) {
+            val c = controller()
+            c.start { DocumentResult(report) }
+            worker.runNext(); ui.drain()
+            assertEquals(ScreenState.Done(report), controller().state)
+        }
+    }
+
+    @Test fun stateSavedBeforeFlagsRestoresWithNone() {
+        val c = controller()
+        c.start { DocumentResult(clean) }
+        worker.runNext(); ui.drain()
+        store.map.remove("report.flags")
+        assertEquals(ScreenState.Done(clean), controller().state)
+    }
+
+    /** Saved state is read back as strictly as the engine writes it: anything else starts over. */
+    @Test fun savedStateTheEngineCannotHaveWrittenFallsBackToReady() {
+        val listed = ScanReport.complete(Verdict.REVIEW, digest, 69, db,
+            listOf(Evidence("echap", digest, Evidence.EXACT_HASH, "surveillance-associated")))
+        val corruptions = listOf<(MutableMap<String, Any?>) -> Unit>(
+            { it["report.flags"] = arrayListOf("NOT_A_FLAG") },
+            { it["report.flags"] = arrayListOf("DISAGREEMENT") },     // a disagreement needs both sides
+            { m -> m["report.evidence"] = ArrayList((m["report.evidence"] as List<*>).map { "$it".replace("surveillance-associated", "trojan") }) },
+            { m -> m["report.evidence"] = ArrayList((m["report.evidence"] as List<*>).map { "$it".replace("exact-hash", "exact-ish") }) },
+        )
+        for ((n, corrupt) in corruptions.withIndex()) {
+            val c = controller()
+            c.start { DocumentResult(listed) }
+            worker.runNext(); ui.drain()
+            assertEquals(ScreenState.Done(listed), controller().state)
+            corrupt(store.map)
+            assertEquals("corruption $n", ScreenState.Ready, controller().state)
+        }
     }
 
     @Test fun rejectedSelectionIsIncomplete() {

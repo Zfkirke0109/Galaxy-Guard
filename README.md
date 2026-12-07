@@ -25,7 +25,7 @@ python3 tools/scan.py fixtures/self-test.txt
 python3 tools/scan.py fixtures/ordinary.txt
 ```
 
-The expected results are `TEST_MARKER` and `NO_KNOWN_MATCH`. Each file scan also prints `report`: the same ScanReport v1 fields the app uses, with `verdict` `SELF_TEST` or `NO_KNOWN_MATCH` and `coverage` `COMPLETE` for these fixtures. A read that stops early gets `coverage` `INCOMPLETE`, a `reason`, no digest and no verdict. To inspect a published digest without handling the file, use the metadata-only lookup:
+The expected results are `TEST_MARKER` and `NO_KNOWN_MATCH`. Each file scan also prints `report`: the same ScanReport v2 fields the app uses, with `verdict` `SELF_TEST` or `NO_KNOWN_MATCH`, `coverage` `COMPLETE` and no `flags` for these fixtures. A read that stops early gets `coverage` `INCOMPLETE`, a `reason`, no digest and no verdict. To inspect a published digest without handling the file, use the metadata-only lookup:
 
 ```sh
 python3 tools/scan.py --lookup 2f3bc9ebe8c249f0416f5b0367f34b4b8f6aaa7d351dc5b4912fe2558491b6b7

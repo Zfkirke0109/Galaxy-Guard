@@ -3,6 +3,8 @@ package com.zfkirke0109.threatscanner.packages
 import android.content.Context
 import androidx.annotation.StringRes
 import com.zfkirke0109.threatscanner.R
+import com.zfkirke0109.threatscanner.ReportText
+import com.zfkirke0109.threatscanner.engine.policy.Decision
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.PackageReport
 import com.zfkirke0109.threatscanner.engine.report.Reason
@@ -72,16 +74,20 @@ object InventoryText {
         return sections.joinToString("\n\n")
     }
 
+    /** Issue 10.3: a finding names its app and APK, then its evidence and whatever else was decided, as a file's does. */
     private fun finding(context: Context, report: PackageReport, unit: PackageReport.Unit): String {
-        val headline = when (unit.report.verdict) {
-            Verdict.REVIEW -> R.string.apps_finding_review
+        val found = unit.report
+        val headline = when (found.verdict) {
+            Verdict.REVIEW ->
+                if (Decision.Flag.DISAGREEMENT in found.flags) R.string.apps_finding_disagreement else R.string.apps_finding_review
             Verdict.HIGH_CONFIDENCE -> R.string.apps_finding_high_confidence
             Verdict.SELF_TEST -> R.string.apps_finding_self_test
-            Verdict.NO_KNOWN_MATCH, Verdict.NONE, null -> error("Not a finding: ${unit.report.verdict}")
+            Verdict.NO_KNOWN_MATCH, Verdict.NONE, null -> error("Not a finding: ${found.verdict}")
         }
-        val sources = unit.report.evidence.map { it.source }.distinct().joinToString(", ")
-        return context.getString(headline, report.packageName, report.versionCode, unitName(context, unit), sources) + "\n" +
-            context.getString(R.string.apps_finding_digest, unit.report.sha256)
+        val lines = listOf(context.getString(headline, report.packageName, report.versionCode, unitName(context, unit))) +
+            ReportText.evidenceLines(context, found) + ReportText.notes(context, found) +
+            context.getString(R.string.apps_finding_digest, found.sha256)
+        return lines.joinToString("\n")
     }
 
     private fun missed(context: Context, report: PackageReport): String {

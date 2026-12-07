@@ -111,12 +111,14 @@ class FakeStream(io.RawIOBase):
 
 
 class ReportParityTests(unittest.TestCase):
-    """tools/scan.py reports the engine's ScanReport v1 (docs/Execution_Plan.md section 5) under `report`."""
+    """tools/scan.py reports the engine's ScanReport v2 (docs/Execution_Plan.md section 5) under `report`."""
     ENGINE = ROOT / "engine/src/main/java/com/zfkirke0109/threatscanner/engine/report"
+    POLICY = ROOT / "engine/src/main/java/com/zfkirke0109/threatscanner/engine/policy"
 
-    def engine_constants(self, name):
+    def engine_constants(self, name, package=None):
+        """The constants of the first enum declared in the engine's `name`.java."""
         import re
-        text = (self.ENGINE / f"{name}.java").read_text(encoding="utf-8")
+        text = ((package or self.ENGINE) / f"{name}.java").read_text(encoding="utf-8")
         body = text[text.index("{", text.index("enum ")) + 1:]
         body = re.sub(r"/\*.*?\*/|//[^\n]*", "", body, flags=re.S)
         body = re.split(r"[;}]", body, maxsplit=1)[0]
@@ -132,6 +134,14 @@ class ReportParityTests(unittest.TestCase):
         self.assertLessEqual(set(scan.COVERAGES), self.engine_constants("Coverage"))
         self.assertLessEqual(set(scan.REASONS), self.engine_constants("Reason"))
         self.assertIn("NO_KNOWN_MATCH", self.engine_constants("Verdict"))
+        # Issue 10.3: a report's flags are the names of the engine's Decision.Flag.
+        self.assertLessEqual(set(scan.FLAGS), self.engine_constants("Decision", self.POLICY))
+        self.assertIn("DISAGREEMENT", self.engine_constants("Decision", self.POLICY))
+
+    def test_report_schema_matches_engine(self):
+        import re
+        text = (self.ENGINE / "ScanReport.java").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"public static final int SCHEMA = (\d+);", text), [str(scan.REPORT_SCHEMA)])
 
     def test_report_parity_fields(self):
         fixture = ROOT / "fixtures/self-test.txt"
@@ -139,13 +149,13 @@ class ReportParityTests(unittest.TestCase):
         # Legacy fields keep their meaning; README and Verification examples stay valid.
         self.assertEqual((marker["outcome"], marker["coverage"]), ("TEST_MARKER", "whole_file_hash"))
         self.assertEqual(marker["report"], {
-            "schema": 1, "verdict": "SELF_TEST", "coverage": "COMPLETE", "reason": None,
+            "schema": 2, "verdict": "SELF_TEST", "coverage": "COMPLETE", "reason": None,
             "sha256": scan.MARKER, "bytes_read": fixture.stat().st_size, "database": self.seed_database(),
             "evidence": [{"source": "project-self-test", "evidence_id": "self-test-v1",
-                          "strength": "exact-hash", "category": "test-marker"}]})
+                          "strength": "exact-hash", "category": "test-marker"}], "flags": []})
         ordinary = scan.scan_file(ROOT / "fixtures/ordinary.txt")["report"]
-        self.assertEqual((ordinary["verdict"], ordinary["coverage"], ordinary["reason"], ordinary["evidence"]),
-                         ("NO_KNOWN_MATCH", "COMPLETE", None, []))
+        self.assertEqual((ordinary["verdict"], ordinary["coverage"], ordinary["reason"], ordinary["evidence"],
+                          ordinary["flags"]), ("NO_KNOWN_MATCH", "COMPLETE", None, [], []))
         with tempfile.TemporaryDirectory() as tmp:
             sample = Path(tmp) / "listed.bin"
             sample.write_bytes(b"harmless listed fixture")
@@ -154,11 +164,11 @@ class ReportParityTests(unittest.TestCase):
             listed = scan.scan_file(sample, Path(tmp) / "seed")
         self.assertEqual(listed["outcome"], "SOURCE_LISTED")
         self.assertEqual(listed["report"], {
-            "schema": 1, "verdict": "REVIEW", "coverage": "COMPLETE", "reason": None, "sha256": digest,
+            "schema": 2, "verdict": "REVIEW", "coverage": "COMPLETE", "reason": None, "sha256": digest,
             "bytes_read": 23, "database": {"source": "echap", "revision": REV, "source_date": DATE,
                                            "count": 1, "generation": 1},
             "evidence": [{"source": "echap", "evidence_id": digest, "strength": "exact-hash",
-                          "category": "surveillance-associated"}]})
+                          "category": "surveillance-associated"}], "flags": []})
 
     def test_a_listed_marker_is_a_disagreement(self):
         """Issue 10.1, as the engine decides it: both sides are evidence, the source's record first."""
@@ -172,6 +182,8 @@ class ReportParityTests(unittest.TestCase):
             {"source": "echap", "evidence_id": scan.MARKER, "strength": "exact-hash",
              "category": "surveillance-associated"},
             scan.SELF_TEST_EVIDENCE])
+        # Issue 10.3: and the report says so, as the engine's does.
+        self.assertEqual(result["report"]["flags"], ["DISAGREEMENT"])
 
     def test_stopped_reads_have_their_own_reason(self):
         ordinary = ROOT / "fixtures/ordinary.txt"
@@ -203,8 +215,8 @@ class ReportParityTests(unittest.TestCase):
         self.assertEqual(result["coverage"], "incomplete")
         self.assertNotIn("outcome", result)
         self.assertEqual(result["report"], {
-            "schema": 1, "verdict": "NONE", "coverage": "INCOMPLETE", "reason": reason, "sha256": None,
-            "bytes_read": bytes_read, "database": None, "evidence": []})
+            "schema": 2, "verdict": "NONE", "coverage": "INCOMPLETE", "reason": reason, "sha256": None,
+            "bytes_read": bytes_read, "database": None, "evidence": [], "flags": []})
 
     def test_cli_prints_the_report(self):
         tool = [sys.executable, str(ROOT / "tools/scan.py")]

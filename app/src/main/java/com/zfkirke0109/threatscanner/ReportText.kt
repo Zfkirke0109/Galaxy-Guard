@@ -2,6 +2,10 @@ package com.zfkirke0109.threatscanner
 
 import android.content.Context
 import android.text.format.Formatter
+import androidx.annotation.StringRes
+import com.zfkirke0109.threatscanner.engine.policy.Category
+import com.zfkirke0109.threatscanner.engine.policy.Decision
+import com.zfkirke0109.threatscanner.engine.policy.Kind
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
@@ -18,23 +22,100 @@ object ReportText {
 
     fun render(context: Context, report: ScanReport): String {
         if (report.coverage == Coverage.INCOMPLETE) return context.getString(reasonText(report.reason))
-        val headline = when (report.verdict) {
-            Verdict.SELF_TEST -> R.string.marker
-            Verdict.REVIEW -> R.string.listed
-            Verdict.HIGH_CONFIDENCE -> R.string.high_confidence
-            Verdict.NO_KNOWN_MATCH -> R.string.no_match
-            Verdict.NONE -> error("A complete report always has a verdict")
-        }
+        val paragraphs = mutableListOf(
+            when (report.verdict) {
+                Verdict.SELF_TEST -> context.getString(R.string.marker)
+                Verdict.REVIEW -> review(context, report)
+                Verdict.HIGH_CONFIDENCE -> context.getString(R.string.high_confidence)
+                Verdict.NO_KNOWN_MATCH -> context.getString(R.string.no_match)
+                Verdict.NONE -> error("A complete report always has a verdict")
+            },
+        )
+        val evidence = evidenceLines(context, report)
+        if (evidence.isNotEmpty()) paragraphs += (listOf(context.getString(R.string.evidence)) + evidence).joinToString("\n")
+        val notes = notes(context, report)
+        if (notes.isNotEmpty()) paragraphs += notes.joinToString("\n")
         val db = report.database
         return context.getString(
             R.string.details,
-            context.getString(headline),
+            paragraphs.joinToString("\n\n"),
             report.sha256,
             Formatter.formatFileSize(context, report.bytesRead),
             context.resources.getQuantityString(R.plurals.indicator_count, db.count, db.count),
             db.revision,
             db.sourceDate,
         )
+    }
+
+    /**
+     * Issue 10.3: a review names each category of threat its evidence has, the most serious first, and says when its
+     * sources disagree. It never claims more than a source said: a review is not a confirmed finding.
+     */
+    private fun review(context: Context, report: ScanReport): String {
+        val sentences = mutableListOf(context.getString(R.string.review))
+        if (Decision.Flag.DISAGREEMENT in report.flags) sentences += context.getString(R.string.review_disagreement)
+        report.evidence.map { Category.of(it.category) }.distinct().sortedBy(::seriousness)
+            .forEach { category -> reviewText(category)?.let { sentences += context.getString(it) } }
+        return sentences.joinToString(" ")
+    }
+
+    private fun seriousness(category: Category): Int = when (category) {
+        Category.MALWARE -> 0
+        Category.SURVEILLANCE -> 1
+        Category.PUA -> 2
+        Category.KNOWN_GOOD, Category.TEST_MARKER -> 3
+    }
+
+    /** What a review says about a category of threat; the other side of a disagreement is in its evidence. */
+    @StringRes
+    private fun reviewText(category: Category): Int? = when (category) {
+        Category.MALWARE -> R.string.review_malware
+        Category.SURVEILLANCE -> R.string.review_surveillance
+        Category.PUA -> R.string.review_pua
+        Category.KNOWN_GOOD, Category.TEST_MARKER -> null
+    }
+
+    /**
+     * One line per piece of evidence: what it says, how much it pins down, its source and its record. A record named by
+     * the file's own digest is not repeated, because the digest is shown with the result.
+     */
+    fun evidenceLines(context: Context, report: ScanReport): List<String> = report.evidence.map { e ->
+        val category = context.getString(categoryText(Category.of(e.category)))
+        val strength = context.getString(strengthText(Kind.of(e.strength)))
+        if (e.evidenceId == report.sha256) {
+            context.getString(R.string.evidence_line, category, strength, e.source)
+        } else {
+            context.getString(R.string.evidence_line_record, category, strength, e.source, e.evidenceId)
+        }
+    }
+
+    /** Whatever else the decision says, one line each. A disagreement is said in the headline instead. */
+    fun notes(context: Context, report: ScanReport): List<String> = report.flags.mapNotNull { flag ->
+        when (flag) {
+            Decision.Flag.WITHDRAWN -> R.string.flag_withdrawn
+            Decision.Flag.SET_ASIDE -> R.string.flag_set_aside
+            Decision.Flag.EXCEPTED -> R.string.flag_excepted
+            Decision.Flag.DISAGREEMENT -> null
+        }?.let { context.getString(it) }
+    }
+
+    @StringRes
+    fun categoryText(category: Category): Int = when (category) {
+        Category.TEST_MARKER -> R.string.category_test_marker
+        Category.KNOWN_GOOD -> R.string.category_known_good
+        Category.SURVEILLANCE -> R.string.category_surveillance
+        Category.PUA -> R.string.category_pua
+        Category.MALWARE -> R.string.category_malware
+    }
+
+    @StringRes
+    fun strengthText(kind: Kind): Int = when (kind) {
+        Kind.EXACT_FILE -> R.string.strength_exact_hash
+        Kind.RELEASE -> R.string.strength_release
+        Kind.SIGNER -> R.string.strength_signer
+        Kind.PACKAGE_NAME -> R.string.strength_package_name
+        Kind.PERMISSION -> R.string.strength_permission
+        Kind.MANIFEST -> R.string.strength_manifest
     }
 
     fun reasonText(reason: Reason?): Int = when (reason) {

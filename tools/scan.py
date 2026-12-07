@@ -12,9 +12,11 @@ SEED = ROOT / "seed"
 LIMIT = 256 * 1024 * 1024
 MARKER = "67dab3537b6f269fb8029636396f76ccfb0743f25ab7cde350e1b0d52ebacb07"
 
-# ScanReport v1, as defined by the engine (engine/.../report) and docs/Execution_Plan.md section 5.
-REPORT_SCHEMA = 1
+# ScanReport v2, as defined by the engine (engine/.../report) and docs/Execution_Plan.md section 5.
+REPORT_SCHEMA = 2
 VERDICTS = ("SELF_TEST", "REVIEW", "NO_KNOWN_MATCH", "NONE")
+# The flags this tool can report: the names of the engine's Decision.Flag that its evidence can raise.
+FLAGS = ("DISAGREEMENT",)
 COVERAGES = ("COMPLETE", "INCOMPLETE")
 REASONS = ("OVERSIZE", "STALLED", "UNAVAILABLE", "ACCESS_DENIED", "READ_ERROR", "DATABASE_UNAVAILABLE")
 REPORT_VERDICT = {"TEST_MARKER": "SELF_TEST", "SOURCE_LISTED": "REVIEW", "NO_KNOWN_MATCH": "NO_KNOWN_MATCH"}
@@ -86,19 +88,19 @@ def look_up(digest, seed=SEED):
     return _legacy(digest, outcome, evidence, meta)
 
 
-def _report(verdict, coverage, reason, sha256, bytes_read, database, evidence):
+def _report(verdict, coverage, reason, sha256, bytes_read, database, evidence, flags):
     return {"schema": REPORT_SCHEMA, "verdict": verdict, "coverage": coverage, "reason": reason,
-            "sha256": sha256, "bytes_read": bytes_read, "database": database, "evidence": evidence}
+            "sha256": sha256, "bytes_read": bytes_read, "database": database, "evidence": evidence, "flags": flags}
 
 
 def _stopped(reason, bytes_read, error):
     """An incomplete read: no digest, no verdict, no database claim."""
     return {"coverage": "incomplete", "reason": str(error),
-            "report": _report("NONE", "INCOMPLETE", reason, None, bytes_read, None, [])}
+            "report": _report("NONE", "INCOMPLETE", reason, None, bytes_read, None, [], [])}
 
 
 def scan_file(path, seed=SEED, limit=LIMIT):
-    """Hashes one whole file and checks it. Returns the legacy fields plus `report` (ScanReport v1)."""
+    """Hashes one whole file and checks it. Returns the legacy fields plus `report` (ScanReport v2)."""
     progress = _Progress()
     try:
         with Path(path).open("rb") as stream:
@@ -121,13 +123,17 @@ def scan_file(path, seed=SEED, limit=LIMIT):
     except (ValueError, OSError, sqlite3.Error, KeyError) as error:
         return _stopped("DATABASE_UNAVAILABLE", progress.bytes_read, error)
     evidence = []
+    flags = []
     if outcome == "SOURCE_LISTED":
         evidence.append({"source": DATABASE_SOURCE, "evidence_id": digest, "strength": "exact-hash",
                          "category": "surveillance-associated"})
     if digest == MARKER:
         # The marker together with a listing is a disagreement: both sides are evidence, the listing first.
         evidence.append(SELF_TEST_EVIDENCE)
-    report = _report(REPORT_VERDICT[outcome], "COMPLETE", None, digest, progress.bytes_read, database, evidence)
+        if outcome == "SOURCE_LISTED":
+            flags.append("DISAGREEMENT")
+    report = _report(REPORT_VERDICT[outcome], "COMPLETE", None, digest, progress.bytes_read, database, evidence,
+                     flags)
     return {"coverage": "whole_file_hash", **_legacy(digest, outcome, evidence_source, meta), "report": report}
 
 

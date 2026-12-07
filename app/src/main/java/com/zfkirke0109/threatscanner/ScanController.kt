@@ -1,5 +1,8 @@
 package com.zfkirke0109.threatscanner
 
+import com.zfkirke0109.threatscanner.engine.policy.Category
+import com.zfkirke0109.threatscanner.engine.policy.Decision
+import com.zfkirke0109.threatscanner.engine.policy.Kind
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.Evidence
@@ -157,6 +160,7 @@ object ReportCodec {
                 val db = r.database
                 store[P + "db"] = db?.let { arrayListOf(it.source, it.revision, it.sourceDate, it.count.toString(), it.generation.toString()) }
                 store[P + "evidence"] = ArrayList(r.evidence.map { listOf(it.source, it.evidenceId, it.strength, it.category).joinToString(SEP.toString()) })
+                store[P + "flags"] = ArrayList(r.flags.map { it.name })
                 store[P + "apk"] = state.apk != null
                 store[PHASE] = "done"
             }
@@ -186,12 +190,16 @@ object ReportCodec {
         if (coverage == Coverage.INCOMPLETE) {
             return ScanReport.incomplete(Reason.valueOf(store[P + "reason"] as String), bytes, db)
         }
+        // Read back as strictly as the engine writes: a strength, category or flag it does not have is no report.
         @Suppress("UNCHECKED_CAST")
         val evidence = (store[P + "evidence"] as List<String>).map {
             val f = it.split(SEP)
             require(f.size == 4)
-            Evidence(f[0], f[1], f[2], f[3])
+            Evidence(f[0], f[1], Kind.of(f[2]).strength, Category.of(f[3]).wire)
         }
-        return ScanReport.complete(verdict, store[P + "sha256"] as String, bytes, db, evidence)
+        // State saved before issue 10.3 has no flags, which is what its reports had.
+        @Suppress("UNCHECKED_CAST")
+        val flags = (store[P + "flags"] as List<String>?)?.map { Decision.Flag.valueOf(it) }?.toSet() ?: emptySet()
+        return ScanReport.complete(verdict, store[P + "sha256"] as String, bytes, db, evidence, flags)
     }
 }
