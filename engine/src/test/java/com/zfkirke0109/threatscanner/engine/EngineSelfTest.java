@@ -32,6 +32,7 @@ public final class EngineSelfTest {
         RuleSetTest.class,
         ArchiveBudgetTest.class,
         ArchiveScanTest.class,
+        FolderReportTest.class,
     };
 
     private EngineSelfTest() {}
