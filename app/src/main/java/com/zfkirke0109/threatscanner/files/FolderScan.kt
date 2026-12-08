@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import com.zfkirke0109.threatscanner.DocumentOpener
 import com.zfkirke0109.threatscanner.DocumentReader
 import com.zfkirke0109.threatscanner.data.EvidenceStore
 import com.zfkirke0109.threatscanner.data.ReaderLookup
@@ -17,11 +18,12 @@ import java.util.concurrent.Executor
  * Issue 11.2: one scan of a folder the user chose, on the reader thread. Every document is checked as a picked file is,
  * against one generation pinned for the whole scan and the project's [rules] as they were when it started. Without
  * either there is no scan, rather than a folder of files without verdicts. Stopping the scan ends the provider query
- * in progress and cancels the read in progress as far as [DocumentReader] can; [closer] runs both off the thread that
- * stops it.
+ * in progress and the read in progress: [DocumentReader] cancels the signal its provider was given, and [opener] gives
+ * up an open that is not answered within its grace period. [closer] runs both off the thread that stops it.
  */
 class FolderScan(
     private val resolver: ContentResolver,
+    private val opener: DocumentOpener,
     private val closer: Executor,
     private val store: () -> EvidenceStore,
     private val rules: () -> RuleSet,
@@ -49,7 +51,7 @@ class FolderScan(
             val signal = CancellationSignal()
             job.reads.onCancel { closer.execute { runCatching { signal.cancel() } } }
             val source = DocumentTree(resolver, tree, Build.VERSION.SDK_INT, signal)
-            val documents = DocumentReader(resolver, closer, lookup, { ruleSet }, staging)
+            val documents = DocumentReader(opener, closer, lookup, { ruleSet }, staging)
             val scan = TreeScanner(source, { row, deadline ->
                 documents.read(source.uri(row.id), job.reads, DigestScanner.MAX_BYTES, deadline)
             })

@@ -58,7 +58,7 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
         val scanner = app as ThreatScannerApp
         // Issue 11.1: the file and every file inside it are checked against one generation, pinned for this scan only.
         val lookup = PinnedLookup { scanner.evidence.store() }
-        val documents = DocumentReader(app.contentResolver, closer, lookup, { scanner.rules }) { scanner.staging }
+        val documents = DocumentReader(scanner.documents, closer, lookup, { scanner.rules }) { scanner.staging }
         // The signature check and the listing of the files inside must end before the controller's timeout, which
         // would discard the scan's verdict too.
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS - SIGNATURE_MARGIN_MS)
@@ -86,16 +86,17 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
 }
 
 /**
- * Reads one SAF document through the engine, against the database and the project's [rules]. Cancellation closes the
- * stream on a separate thread, so a blocked read returns promptly, and cancels the provider call, which a provider may
- * never see: Android opens a document for reading as a typed open, which `DocumentsProvider` serves without the
- * caller's signal, so such an open ends only when the provider answers. A document that starts like an APK is copied
+ * Reads one SAF document through the engine, against the database and the project's [rules]. Issue 13.1: [documents]
+ * opens it through its provider's client, so the provider is given the read's signal. Cancellation cancels the signal
+ * and closes the stream on a separate thread, so a blocked read returns promptly. An open still in progress ends when
+ * the provider honours the signal, or when the opener's grace period after the stop runs out, whichever comes first;
+ * a descriptor that arrives after that is closed at once. A document that starts like an APK is copied
  * into [staging] as it is read, and its signature is checked on that copy, as Android on this phone would check it, by
  * [deadline] (a [System.nanoTime] value) at the latest. Issue 11.1: the files inside it are listed from the same copy,
  * by [deadline] too, and checked with the same [lookup].
  */
 class DocumentReader(
-    private val resolver: ContentResolver,
+    private val documents: DocumentOpener,
     private val closer: Executor,
     private val lookup: DocumentScan.Lookup,
     private val rules: () -> RuleSet,
@@ -111,8 +112,8 @@ class DocumentReader(
             }
         }
         val opener = DocumentScan.Opener {
-            val fd = resolver.openFileDescriptor(uri, "r", signal) ?: return@Opener null
-            CheckedDocumentStream(fd).also { opened ->
+            val document = documents.open(uri, signal) ?: return@Opener null
+            CheckedDocumentStream(document).also { opened ->
                 stream.set(opened)
                 if (job.isCancelled) runCatching { stream.getAndSet(null)?.close() }
             }
@@ -130,8 +131,18 @@ class DocumentReader(
  * At end of file, asks a provider pipe that can report errors whether its writer failed. A provider that closes
  * with an error then surfaces as an IOException (READ_ERROR) instead of looking like a shorter, complete file.
  */
-private class CheckedDocumentStream(private val fd: ParcelFileDescriptor) :
-    FilterInputStream(ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+private class CheckedDocumentStream(private val document: DocumentOpener.Opened) :
+    FilterInputStream(ParcelFileDescriptor.AutoCloseInputStream(document.descriptor)) {
+    private val fd = document.descriptor
+
+    override fun close() {
+        try {
+            super.close()
+        } finally {
+            document.close()
+        }
+    }
+
     override fun read(): Int = super.read().also { if (it == -1) checkProvider() }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =

@@ -31,6 +31,9 @@ class ThreatScannerApp : Application(), Configuration.Provider {
      */
     val staging by lazy { ApkStaging(File(cacheDir, STAGING_DIR)).also { it.purge() } }
 
+    /** Issue 13.1: opens every picked or listed document, on threads of its own. */
+    val documents by lazy { DocumentOpener(contentResolver, DocumentOpener.pool()) }
+
     /**
      * Issue 11.3: the one result the details screen shows, handed over by the main screen. It names files and apps, so
      * it is held in memory only, never in saved state, an intent or a file, and is gone once Android ends the process.

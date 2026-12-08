@@ -2,6 +2,7 @@ package com.zfkirke0109.threatscanner.files
 
 import android.content.Context
 import android.provider.DocumentsContract
+import com.zfkirke0109.threatscanner.DocumentOpener
 import com.zfkirke0109.threatscanner.data.BundledRules
 import com.zfkirke0109.threatscanner.data.BundledSeed
 import com.zfkirke0109.threatscanner.data.EvidenceStore
@@ -23,6 +24,7 @@ import java.io.File
 import java.io.IOException
 import java.util.EnumSet
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -50,9 +52,12 @@ class FolderScanTest {
 
     /** Cancellations run at once, so each one ends the query it was meant for before the next starts. */
     private val closer = Executor { it.run() }
+    private val opens = Executors.newCachedThreadPool()
 
     private fun scan(store: () -> EvidenceStore = { this.store }, rules: () -> RuleSet = { BundledRules.read(context.assets) }) =
-        FolderScan(context.contentResolver, closer, store, rules) { ApkStaging(File(tmp.root, "staging")) }
+        FolderScan(context.contentResolver, DocumentOpener(context.contentResolver, opens), closer, store, rules) {
+            ApkStaging(File(tmp.root, "staging"))
+        }
 
     private fun generations() = Snapshots.rows(File(tmp.root, "evidence.db"), "SELECT id FROM generation ORDER BY id")
 
@@ -65,7 +70,10 @@ class FolderScanTest {
     }
 
     @After
-    fun close() = store.close()
+    fun close() {
+        store.close()
+        opens.shutdownNow()
+    }
 
     @Test
     fun everyDocumentIsCheckedAgainstOneGenerationAndTheRules() {

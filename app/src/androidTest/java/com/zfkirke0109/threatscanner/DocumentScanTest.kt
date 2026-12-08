@@ -119,9 +119,11 @@ class DocumentScanTest {
     fun readPastTheBudgetIsOversize() {
         serve("large", Script(ByteArray(4096)))
         val closer = Executors.newSingleThreadExecutor()
+        val opens = DocumentOpener.pool()
         try {
             val staging = ApkStaging(File(context.cacheDir, "apk-staging-test"))
-            val reader = DocumentReader(context.contentResolver, closer, { error("lookup after an oversize read") },
+            val documents = DocumentOpener(context.contentResolver, opens)
+            val reader = DocumentReader(documents, closer, { error("lookup after an oversize read") },
                 { BundledRules.read(context.assets) }) { staging }
             val result = reader.read(FixtureProvider.uri(context, "large"), ScanJob(1), maxBytes = 1024, deadline = System.nanoTime() + 60_000_000_000)
             val report = result.report
@@ -131,6 +133,7 @@ class DocumentScanTest {
             assertNull(report.sha256)
         } finally {
             closer.shutdown()
+            opens.shutdown()
         }
     }
 
