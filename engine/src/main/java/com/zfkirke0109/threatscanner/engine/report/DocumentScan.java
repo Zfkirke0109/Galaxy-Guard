@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 
 /**
  * Hashes one selected document and checks the whole-file digest. Maps every way a read can stop to its own
@@ -31,6 +32,7 @@ public final class DocumentScan {
     private static final Observation SELF_TEST_MARKER =
         new Observation(Kind.EXACT_FILE, Category.TEST_MARKER, "project-self-test", "self-test-v1", "project", null);
     public static final Evidence SELF_TEST_EVIDENCE = SELF_TEST_MARKER.toEvidence();
+    private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
     private DocumentScan() {}
 
@@ -139,11 +141,21 @@ public final class DocumentScan {
             // Closing a stream to unblock a cancelled read surfaces here; cancellation takes precedence.
             return Read.stopped(stopped(Reason.READ_ERROR, counted, cancelled));
         }
-        long bytes = counted.count;
+        return lookUp(digest, counted.count, lookup, cancelled);
+    }
+
+    /**
+     * Looks up a file that was read whole elsewhere, such as an archive member (issue 11.1), as {@link #read} looks up a
+     * file it hashed itself: nothing is looked up once the check is cancelled, and a database that cannot answer, or
+     * cannot name itself as a source, stamps no verdict. [sha256] must describe exactly [bytes] bytes read whole.
+     */
+    public static Read lookUp(String sha256, long bytes, Lookup lookup, BooleanSupplier cancelled) {
+        if (sha256 == null || !SHA256.matcher(sha256).matches()) throw new IllegalArgumentException("Not a SHA-256 digest");
+        if (bytes < 0) throw new IllegalArgumentException("Negative byte count");
         if (cancelled.getAsBoolean()) return Read.stopped(ScanReport.incomplete(Reason.CANCELLED, bytes, null));
         LookupResult hit;
         try {
-            hit = lookup.lookup(digest);
+            hit = lookup.lookup(sha256);
         } catch (Exception ex) {
             return Read.stopped(ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null));
         }
@@ -152,12 +164,12 @@ public final class DocumentScan {
         try {
             // Checked whether or not the database lists the file: a database that cannot name itself as a source
             // stamps no verdict at all.
-            listing = new Observation(Kind.EXACT_FILE, Category.SURVEILLANCE, hit.database.source, digest,
+            listing = new Observation(Kind.EXACT_FILE, Category.SURVEILLANCE, hit.database.source, sha256,
                 hit.database.source, null);
         } catch (IllegalArgumentException ex) {
             return Read.stopped(ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null));
         }
-        return new Read(null, digest, bytes, hit.database, hit.listed ? listing : null);
+        return new Read(null, sha256, bytes, hit.database, hit.listed ? listing : null);
     }
 
     private static ScanReport stopped(Reason reason, Counting counted, BooleanSupplier cancelled) {

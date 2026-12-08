@@ -1,6 +1,7 @@
 package com.zfkirke0109.threatscanner.engine;
 
 import com.zfkirke0109.threatscanner.engine.archive.ArchiveBudgetTest;
+import com.zfkirke0109.threatscanner.engine.archive.ArchiveScanTest;
 import com.zfkirke0109.threatscanner.engine.identity.PackageIdentityTest;
 import com.zfkirke0109.threatscanner.engine.identity.PackageNamesTest;
 import com.zfkirke0109.threatscanner.engine.identity.SignerSetTest;
@@ -30,6 +31,7 @@ public final class EngineSelfTest {
         EvidencePolicyTableTest.class,
         RuleSetTest.class,
         ArchiveBudgetTest.class,
+        ArchiveScanTest.class,
     };
 
     private EngineSelfTest() {}

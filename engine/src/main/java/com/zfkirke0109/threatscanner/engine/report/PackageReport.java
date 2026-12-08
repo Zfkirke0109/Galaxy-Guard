@@ -112,8 +112,11 @@ public final class PackageReport {
             snapshot.signers);
     }
 
-    /** Which unit verdict speaks for the package: threat evidence outranks the project's test marker. */
-    private static int rank(Verdict verdict) {
+    /**
+     * Which unit verdict speaks for the package, or member verdict for an archive: threat evidence outranks the
+     * project's test marker.
+     */
+    static int rank(Verdict verdict) {
         if (verdict == null) return -1;
         switch (verdict) {
             case HIGH_CONFIDENCE: return 3;
