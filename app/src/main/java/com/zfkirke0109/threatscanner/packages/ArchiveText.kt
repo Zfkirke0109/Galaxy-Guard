@@ -80,23 +80,38 @@ object ArchiveText {
         Verdict.NONE -> -1
     }
 
-    /** The section that follows a picked file's result. */
-    fun render(context: Context, check: ArchiveCheck): String {
+    /**
+     * The section that follows a picked file's result. The main screen shows the first findings and the first names of
+     * each group, and counts the rest; issue 11.3: the details screen shows them [full].
+     */
+    fun render(context: Context, check: ArchiveCheck, full: Boolean = false): String {
         val body = when (check) {
             ArchiveCheck.NotCopied -> context.getString(R.string.archive_not_copied)
             is ArchiveCheck.NotKept -> context.getString(R.string.archive_not_kept)
-            is ArchiveCheck.Listed -> listed(context, check.report)
+            is ArchiveCheck.Listed -> listed(context, check.report, full)
         }
         return context.getString(R.string.archive_heading) + "\n" + body
     }
 
-    private fun listed(context: Context, report: ArchiveReport): String {
+    private fun listed(context: Context, report: ArchiveReport, full: Boolean): String {
         val summary = listOfNotNull(summary(context, report)) + report.events.map { note(context, it) }
         val paragraphs = mutableListOf(summary.joinToString("\n"))
-        findings(context, report)?.let { paragraphs += it }
-        section(context, R.string.archive_not_checked, gaps(context, report))?.let { paragraphs += it }
-        section(context, R.string.archive_ambiguous, ambiguities(context, report))?.let { paragraphs += it }
+        findings(context, report, full)?.let { paragraphs += it }
+        section(context, R.string.archive_not_checked, gaps(context, report, full))?.let { paragraphs += it }
+        section(context, R.string.archive_ambiguous, ambiguities(context, report, full))?.let { paragraphs += it }
         return paragraphs.joinToString("\n\n")
+    }
+
+    /**
+     * Issue 11.3, for a false-positive report about a file inside: how many files inside were checked and the archive's
+     * own notes, then why the others were not, each reason with how many. It names no file.
+     */
+    internal fun coverageCounts(context: Context, report: ArchiveReport): String {
+        val summary = mutableListOf(context.getString(R.string.archive_heading))
+        if (report.members.isNotEmpty()) summary += checked(context, report)
+        summary += report.events.map { note(context, it) }
+        val missed = byGap(report).map { (gap, members) -> context.getString(R.string.report_group, label(context, gap), members.size) }
+        return listOfNotNull(summary.joinToString("\n"), section(context, R.string.archive_not_checked, missed)).joinToString("\n\n")
     }
 
     /**
@@ -104,16 +119,21 @@ object ArchiveText {
      * in its notes.
      */
     private fun summary(context: Context, report: ArchiveReport): String? {
+        if (report.members.isEmpty()) return if (report.events.isEmpty()) context.getString(R.string.archive_empty) else null
+        val checked = checked(context, report)
+        val noMatch = report.coverage == Coverage.COMPLETE && report.verdict == Verdict.NO_KNOWN_MATCH
+        return if (noMatch) checked + " " + context.getString(R.string.archive_no_match) else checked
+    }
+
+    /** How many of the files inside, of which there is at least one, were decided. */
+    private fun checked(context: Context, report: ArchiveReport): String {
         val total = report.members.size
-        if (total == 0) return if (report.events.isEmpty()) context.getString(R.string.archive_empty) else null
         val decided = report.members.count { it.report?.coverage == Coverage.COMPLETE }
-        val checked = if (decided == total) {
+        return if (decided == total) {
             context.resources.getQuantityString(R.plurals.archive_checked_all, total, total)
         } else {
             context.resources.getQuantityString(R.plurals.archive_checked_some, total, decided, total)
         }
-        val noMatch = report.coverage == Coverage.COMPLETE && report.verdict == Verdict.NO_KNOWN_MATCH
-        return if (noMatch) checked + " " + context.getString(R.string.archive_no_match) else checked
     }
 
     /** What kept the archive's own list of files from being whole, one line each. */
@@ -134,21 +154,22 @@ object ArchiveText {
     }
 
     /** Every file inside that matched, the most serious first, with its digest, its evidence and what else its decision says. */
-    private fun findings(context: Context, report: ArchiveReport): String? {
+    private fun findings(context: Context, report: ArchiveReport, full: Boolean): String? {
         val found = report.members.filter { member ->
             val scan = member.report
             scan != null && scan.coverage == Coverage.COMPLETE && scan.verdict != Verdict.NO_KNOWN_MATCH
         }.sortedByDescending { rank(it.report.verdict) }
         if (found.isEmpty()) return null
         val lines = mutableListOf(context.getString(R.string.archive_findings))
-        for (member in found.take(FINDING_LIMIT)) {
+        val shown = if (full) found else found.take(FINDING_LIMIT)
+        for (member in shown) {
             val scan = member.report
             lines += "$BULLET " + path(member.listed.path)
             lines += INDENT + context.getString(headline(scan.verdict))
             lines += INDENT + context.getString(R.string.archive_digest, scan.sha256)
             lines += (ReportText.evidenceLines(context, scan) + ReportText.notes(context, scan)).map { INDENT + it }
         }
-        val more = found.size - FINDING_LIMIT
+        val more = found.size - shown.size
         if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_findings, more, more)
         return lines.joinToString("\n")
     }
@@ -235,9 +256,13 @@ object ArchiveText {
     }
 
     /** Every file inside that was not checked, grouped by why; one inside an archive that was can be listed twice. */
-    private fun gaps(context: Context, report: ArchiveReport): List<String> {
+    private fun gaps(context: Context, report: ArchiveReport, full: Boolean): List<String> =
+        byGap(report).flatMap { (gap, members) -> group(context, label(context, gap), members, full) }
+
+    /** The files inside that were not checked, by why, in the order the screen lists the reasons. */
+    private fun byGap(report: ArchiveReport): List<Pair<Gap, List<ArchiveReport.Member>>> {
         val byGap = report.members.flatMap { member -> gaps(member).map { it to member } }.groupBy({ it.first }, { it.second })
-        return Gap.values().filter { it in byGap }.flatMap { gap -> group(context, label(context, gap), byGap.getValue(gap)) }
+        return Gap.values().filter { it in byGap }.map { it to byGap.getValue(it) }
     }
 
     /** What another app may read differently about a file inside, whether or not it was checked. */
@@ -255,17 +280,18 @@ object ArchiveText {
         -> null
     }
 
-    private fun ambiguities(context: Context, report: ArchiveReport): List<String> = ArchiveEvent.values().flatMap { event ->
+    private fun ambiguities(context: Context, report: ArchiveReport, full: Boolean): List<String> = ArchiveEvent.values().flatMap { event ->
         val label = ambiguity(event)
         val members = if (label == null) emptyList() else report.members.filter { event in it.listed.events }
-        if (label == null || members.isEmpty()) emptyList() else group(context, context.getString(label), members)
+        if (label == null || members.isEmpty()) emptyList() else group(context, context.getString(label), members, full)
     }
 
-    /** A group's reason and count, then the first names and how many more there are. */
-    private fun group(context: Context, label: String, members: List<ArchiveReport.Member>): List<String> {
+    /** A group's reason and count, then its names: the first ones and how many more there are, or all of them. */
+    private fun group(context: Context, label: String, members: List<ArchiveReport.Member>, full: Boolean): List<String> {
         val lines = mutableListOf(context.getString(R.string.archive_group, label, members.size))
-        members.take(GROUP_LIMIT).forEach { lines += "$BULLET " + path(it.listed.path) }
-        val more = members.size - GROUP_LIMIT
+        val shown = if (full) members else members.take(GROUP_LIMIT)
+        shown.forEach { lines += "$BULLET " + path(it.listed.path) }
+        val more = members.size - shown.size
         if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_names, more, more)
         return lines
     }

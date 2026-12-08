@@ -5,6 +5,7 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.zfkirke0109.threatscanner.data.AppEvidence
 import com.zfkirke0109.threatscanner.data.BundledRules
+import com.zfkirke0109.threatscanner.details.Details
 import com.zfkirke0109.threatscanner.packages.ApkStaging
 import com.zfkirke0109.threatscanner.updates.AppUpdates
 import com.zfkirke0109.threatscanner.updates.UpdateConfig
@@ -29,6 +30,13 @@ class ThreatScannerApp : Application(), Configuration.Provider {
      * Copies left by a process that died are deleted before the first copy. First use is on a reader thread.
      */
     val staging by lazy { ApkStaging(File(cacheDir, STAGING_DIR)).also { it.purge() } }
+
+    /**
+     * Issue 11.3: the one result the details screen shows, handed over by the main screen. It names files and apps, so
+     * it is held in memory only, never in saved state, an intent or a file, and is gone once Android ends the process.
+     * The details screen in front holds it, and releases it when it closes. Used on the main thread only.
+     */
+    var details: Details? = null
 
     /** Without an update repository in this build, it schedules nothing and scans use the bundled data. */
     val updates by lazy { AppUpdates(this, UpdateConfig.load(assets), evidence::store) }

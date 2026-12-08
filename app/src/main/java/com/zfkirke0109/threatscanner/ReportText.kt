@@ -16,12 +16,13 @@ import com.zfkirke0109.threatscanner.packages.ArchiveText
 
 /** Renders engine reports. The engine decides; this object only chooses localized words. */
 object ReportText {
-    fun render(context: Context, state: ScreenState): String = when (state) {
+    /** Issue 11.3: [full] lists every file inside a picked archive that matched or was not checked, for the details screen. */
+    fun render(context: Context, state: ScreenState, full: Boolean = false): String = when (state) {
         ScreenState.Ready -> context.getString(R.string.ready)
         ScreenState.Busy -> context.getString(R.string.busy)
         is ScreenState.Done -> render(context, state.report, state.archive) +
             (state.apk?.let { "\n\n" + ApkText.render(context, it) } ?: "") +
-            (state.archive?.let { "\n\n" + ArchiveText.render(context, it) } ?: "")
+            (state.archive?.let { "\n\n" + ArchiveText.render(context, it, full) } ?: "")
     }
 
     /**

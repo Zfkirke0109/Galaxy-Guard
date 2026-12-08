@@ -85,7 +85,7 @@ object InventoryText {
             Verdict.SELF_TEST -> R.string.apps_finding_self_test
             Verdict.NO_KNOWN_MATCH, Verdict.NONE, null -> error("Not a finding: ${found.verdict}")
         }
-        val lines = listOf(context.getString(headline, report.packageName, report.versionCode, unitName(context, unit))) +
+        val lines = listOf(context.getString(headline, report.packageName, report.versionCode, unitName(context, unit.split))) +
             ReportText.evidenceLines(context, found) + ReportText.notes(context, found) +
             context.getString(R.string.apps_finding_digest, found.sha256)
         return lines.joinToString("\n")
@@ -96,14 +96,15 @@ object InventoryText {
             context.getString(packageReason(report.reason))
         } else {
             report.units.filter { it.report.coverage == Coverage.INCOMPLETE }.joinToString("; ") {
-                context.getString(R.string.apps_unit_missed, unitName(context, it), context.getString(unitReason(it.report.reason)))
+                context.getString(R.string.apps_unit_missed, unitName(context, it.split), context.getString(unitReason(it.report.reason)))
             }
         }
         return context.getString(R.string.apps_missed, report.packageName, what)
     }
 
-    private fun unitName(context: Context, unit: PackageReport.Unit): String =
-        unit.split?.let { context.getString(R.string.apps_unit_split, it) } ?: context.getString(R.string.apps_unit_base)
+    /** An APK file of an app: its base APK when [split] is null. */
+    internal fun unitName(context: Context, split: String?): String =
+        split?.let { context.getString(R.string.apps_unit_split, it) } ?: context.getString(R.string.apps_unit_base)
 
     @StringRes
     private fun packageReason(reason: Reason?): Int = when (reason) {

@@ -34,12 +34,16 @@ object FolderText {
     /** The scan's limits, as it used them. */
     private val LIMITS = FolderLimits.DEFAULT
 
-    fun render(context: Context, state: FolderState): String = when (state) {
+    /**
+     * The main screen shows the first findings and the first names of each group, and counts the rest; issue 11.3: the
+     * details screen shows a result [full].
+     */
+    fun render(context: Context, state: FolderState, full: Boolean = false): String = when (state) {
         FolderState.Ready -> context.getString(R.string.folder_ready)
         is FolderState.Busy -> busy(context, state)
         is FolderState.Failed -> context.getString(failure(state.reason))
         is FolderState.Restored -> restored(context, state.summary)
-        is FolderState.Done -> done(context, state.result)
+        is FolderState.Done -> done(context, state.result, full)
     }
 
     private fun busy(context: Context, state: FolderState.Busy): String {
@@ -72,7 +76,7 @@ object FolderText {
         return lines.joinToString("\n")
     }
 
-    private fun done(context: Context, result: FolderResult): String {
+    private fun done(context: Context, result: FolderResult, full: Boolean): String {
         val report = result.report
         val summary = FolderSummary.of(report)
         val lines = listOfNotNull(
@@ -82,11 +86,29 @@ object FolderText {
             counts(context, summary),
         )
         val paragraphs = mutableListOf(lines.joinToString("\n"))
-        findings(context, report)?.let { paragraphs += it }
-        section(context, R.string.folder_not_checked, gaps(context, report))?.let { paragraphs += it }
-        section(context, R.string.folder_not_whole, notWhole(context, report))?.let { paragraphs += it }
+        findings(context, report, full)?.let { paragraphs += it }
+        section(context, R.string.folder_not_checked, gaps(context, report, full))?.let { paragraphs += it }
+        section(context, R.string.folder_not_whole, notWhole(context, report, full))?.let { paragraphs += it }
         data(context, report)?.let { paragraphs += it }
         return paragraphs.joinToString("\n\n")
+    }
+
+    /**
+     * Issue 11.3, for a false-positive report about a file in the folder: whether the scan stopped and how many of the
+     * files found were checked, then why the others were not, and why folders were not listed whole, each reason with
+     * how many. It names no file or folder, not even the one chosen.
+     */
+    internal fun coverageCounts(context: Context, result: FolderResult): String {
+        val report = result.report
+        val summary = listOf(context.getString(R.string.report_folder_heading)) +
+            listOfNotNull(result.stopped?.let { context.getString(stopped(it)) }, counts(context, FolderSummary.of(report)))
+        val missed = byGap(report).map { (gap, paths) -> context.getString(R.string.report_group, label(context, gap), paths.size) }
+        val notWhole = byEvent(report).map { (event, paths) -> context.getString(R.string.report_group, label(context, event), paths.size) }
+        return listOfNotNull(
+            summary.joinToString("\n"),
+            section(context, R.string.folder_not_checked, missed),
+            section(context, R.string.folder_not_whole, notWhole),
+        ).joinToString("\n\n")
     }
 
     @StringRes
@@ -139,21 +161,22 @@ object FolderText {
         if (report != null && report.coverage == Coverage.COMPLETE && report.verdict != Verdict.NO_KNOWN_MATCH) Finding(path, report) else null
 
     /** Every finding, the most serious first, with its digest, its evidence and what else its decision says. */
-    private fun findings(context: Context, report: FolderReport): String? {
+    private fun findings(context: Context, report: FolderReport, full: Boolean): String? {
         val found = report.documents.flatMap { document ->
             listOfNotNull(finding(document.path, document.report)) +
                 document.inside?.members.orEmpty().mapNotNull { finding(document.path + it.listed.path, it.report) }
         }.sortedByDescending { ArchiveText.rank(it.report.verdict) }
         if (found.isEmpty()) return null
         val lines = mutableListOf(context.getString(R.string.folder_findings))
-        for (finding in found.take(FINDING_LIMIT)) {
+        val shown = if (full) found else found.take(FINDING_LIMIT)
+        for (finding in shown) {
             val scan = finding.report
             lines += "$BULLET " + ArchiveText.path(finding.path)
             lines += INDENT + context.getString(ArchiveText.headline(scan.verdict))
             lines += INDENT + context.getString(R.string.archive_digest, scan.sha256)
             lines += (ReportText.evidenceLines(context, scan) + ReportText.notes(context, scan)).map { INDENT + it }
         }
-        val more = found.size - FINDING_LIMIT
+        val more = found.size - shown.size
         if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_findings, more, more)
         return lines.joinToString("\n")
     }
@@ -223,10 +246,14 @@ object FolderText {
     }
 
     /** Every document that was not checked whole, grouped by why. */
-    private fun gaps(context: Context, report: FolderReport): List<String> {
+    private fun gaps(context: Context, report: FolderReport, full: Boolean): List<String> =
+        byGap(report).flatMap { (gap, paths) -> group(context, label(context, gap), paths, full) }
+
+    /** The paths of the documents not checked whole, by why, in the order the screen lists the reasons. */
+    private fun byGap(report: FolderReport): List<Pair<Gap, List<List<String>>>> {
         val byGap = report.documents.mapNotNull { document -> gap(document)?.let { it to document.path } }
             .groupBy({ it.first }, { it.second })
-        return Gap.values().filter { it in byGap }.flatMap { gap -> group(context, label(context, gap), byGap.getValue(gap)) }
+        return Gap.values().filter { it in byGap }.map { it to byGap.getValue(it) }
     }
 
     private fun label(context: Context, event: FolderEvent): String = when (event) {
@@ -243,18 +270,26 @@ object FolderText {
     }
 
     /** Every folder not listed whole, grouped by why; one with several reasons is listed under each. */
-    private fun notWhole(context: Context, report: FolderReport): List<String> = FolderEvent.values().flatMap { event ->
+    private fun notWhole(context: Context, report: FolderReport, full: Boolean): List<String> =
+        byEvent(report).flatMap { (event, paths) -> group(context, label(context, event), paths, full) }
+
+    /** The paths of the folders not listed whole, by why, in the order the screen lists the reasons. */
+    private fun byEvent(report: FolderReport): List<Pair<FolderEvent, List<List<String>>>> = FolderEvent.values().mapNotNull { event ->
         val paths = report.folders.filter { event in it.events }.map { it.path }
-        if (paths.isEmpty()) emptyList() else group(context, label(context, event), paths)
+        if (paths.isEmpty()) null else event to paths
     }
 
-    /** A group's reason and count, then the first paths and how many more there are. The chosen folder's path is empty. */
-    private fun group(context: Context, label: String, paths: List<List<String>>): List<String> {
+    /**
+     * A group's reason and count, then its paths: the first ones and how many more there are, or all of them. The
+     * chosen folder's path is empty.
+     */
+    private fun group(context: Context, label: String, paths: List<List<String>>, full: Boolean): List<String> {
         val lines = mutableListOf(context.getString(R.string.archive_group, label, paths.size))
-        for (path in paths.take(GROUP_LIMIT)) {
+        val shown = if (full) paths else paths.take(GROUP_LIMIT)
+        for (path in shown) {
             lines += "$BULLET " + if (path.isEmpty()) context.getString(R.string.folder_chosen) else ArchiveText.path(path)
         }
-        val more = paths.size - GROUP_LIMIT
+        val more = paths.size - shown.size
         if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_names, more, more)
         return lines
     }

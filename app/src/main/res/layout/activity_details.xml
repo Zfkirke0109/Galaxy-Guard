@@ -1,0 +1,22 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/details_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:id="@+id/details_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="28sp" android:textStyle="bold" android:accessibilityHeading="true" />
+        <TextView android:id="@+id/details_body" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:textIsSelectable="true" android:textSize="17sp" />
+        <TextView android:id="@+id/details_guidance_heading" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="@string/details_guidance_heading"
+            android:textSize="20sp" android:textStyle="bold" android:accessibilityHeading="true" />
+        <TextView android:id="@+id/details_guidance" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:textSize="17sp" />
+        <Button android:id="@+id/details_app_info" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="20dp" android:text="@string/details_app_info"
+            android:visibility="gone" />
+        <Button android:id="@+id/details_report" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/details_report"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

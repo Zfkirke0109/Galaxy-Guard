@@ -1,6 +1,7 @@
 package com.zfkirke0109.threatscanner
 
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -10,8 +11,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import com.zfkirke0109.threatscanner.details.Details
+import com.zfkirke0109.threatscanner.details.DetailsActivity
+import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.files.FolderState
 import com.zfkirke0109.threatscanner.files.FolderText
 import com.zfkirke0109.threatscanner.packages.InventoryConsent
@@ -42,12 +44,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
-        val root = findViewById<View>(R.id.root)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
+        padForSystemBars(findViewById(R.id.root))
         val pick = findViewById<Button>(R.id.pick)
         val cancel = findViewById<Button>(R.id.cancel)
         val status = findViewById<TextView>(R.id.status)
@@ -57,12 +54,19 @@ class MainActivity : ComponentActivity() {
         val pickFolder = findViewById<Button>(R.id.pick_folder)
         val stopFolder = findViewById<Button>(R.id.stop_folder)
         val folder = findViewById<TextView>(R.id.folder_status)
+        val fileDetails = findViewById<Button>(R.id.file_details)
+        val folderDetails = findViewById<Button>(R.id.folder_details)
+        val appsDetails = findViewById<Button>(R.id.apps_details)
         pick.setOnClickListener { picker.launch(arrayOf("*/*")) }
         cancel.setOnClickListener { model.cancel() }
         checkApps.setOnClickListener { checkInstalledApps() }
         stopApps.setOnClickListener { inventoryModel.stop() }
         pickFolder.setOnClickListener { folderPicker.launch(null) }
         stopFolder.setOnClickListener { folderModel.stop() }
+        // Issue 11.3: each result held in memory opens whole on the details screen.
+        fileDetails.setOnClickListener { (model.state.value as? ScreenState.Done)?.let { showDetails(Details.File(it)) } }
+        folderDetails.setOnClickListener { (folderModel.state.value as? FolderState.Done)?.let { showDetails(Details.Folder(it.result)) } }
+        appsDetails.setOnClickListener { (inventoryModel.state.value as? InventoryState.Done)?.let { showDetails(Details.Apps(it.result)) } }
         // One read at a time: a file scan, a folder scan and a check of installed apps do not run together.
         val controls = {
             val scanning = model.state.value == ScreenState.Busy
@@ -80,14 +84,19 @@ class MainActivity : ComponentActivity() {
         }
         model.state.observe(this) { current ->
             status.text = ReportText.render(this, current)
+            // A file that was not read whole has no verdict, and so nothing more to show.
+            fileDetails.visibility = visibleIf(current is ScreenState.Done && current.report.coverage == Coverage.COMPLETE)
             controls()
         }
         inventoryModel.state.observe(this) { current ->
             apps.text = InventoryText.render(this, current)
+            appsDetails.visibility = visibleIf(current is InventoryState.Done)
             controls()
         }
         folderModel.state.observe(this) { current ->
             folder.text = FolderText.render(this, current)
+            // After a restart only the summary was kept, which has no details.
+            folderDetails.visibility = visibleIf(current is FolderState.Done)
             controls()
         }
         showUpdates()
@@ -125,6 +134,14 @@ class MainActivity : ComponentActivity() {
             .setOnDismissListener { notice = null }
             .show()
     }
+
+    /** Issue 11.3: hands one result to the details screen, in memory only, and opens it. */
+    private fun showDetails(details: Details) {
+        (application as ThreatScannerApp).details = details
+        startActivity(Intent(this, DetailsActivity::class.java))
+    }
+
+    private fun visibleIf(shown: Boolean): Int = if (shown) View.VISIBLE else View.GONE
 
     private fun showUpdates() {
         val warning = findViewById<TextView>(R.id.update_warning)

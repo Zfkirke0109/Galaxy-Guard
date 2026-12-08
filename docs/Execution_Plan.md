@@ -275,6 +275,34 @@ Done in 11.2 on the host. `FolderScan` runs one scan for the screen. It reads th
 
 Testing showed that a stop cannot end a provider's opening of a document. Android opens a document for reading as a typed open, and `DocumentsProvider` serves that open without the caller's signal (read with `javap` from the API 37 framework classes). A stop cancels the listing or lookup in progress and closes a document's stream once it is open. An open that a provider holds, for example while it downloads, still ends only when the provider answers, and until then the screen says "Stopping the scan…". Opening through `ContentProviderClient.openFile`, which passes the signal on to `openDocument` and still checks the URI grant, with a bounded wait after a stop, is a follow-up for issue 13, where it can be tested on the S26. `FolderReportTest`, `TreeScannerTest`, `DocumentTreeTest`, `FolderScanTest`, `FolderControllerTest`, `FolderTextTest` and `MainActivityFolderTest` hold these rules. None has run on a device. Next: issue 11.3.
 
+Refined in 11.3. Each result on the main screen gets a details button while its result is in memory. That holds for a picked file with a verdict, for a folder scan that finished since the app last started and for a check of installed apps that checked at least one app. The button opens the details screen, `DetailsActivity`, which is not exported. Just before opening it, the main screen hands it that one result through the app's memory (`ThreatScannerApp.details`). The details screen releases it when it closes. Nothing about it is written to saved state, an intent or a file. Once Android has ended the app, the details screen says that the details were not kept and offers nothing. A picked file's own result is in saved state already (issue 02), so its details show it, and say, as the main screen does, that the files inside were not kept.
+
+The details screen shows the result as the main screen does, but lists every finding, and every name in each group. The main screen stops at 10 findings and 5 names per group. Names are shown as in 11.1. Under the result, review guidance says:
+- the app only reads, and never deletes, moves or changes a file or an app, so what to do is the user's decision;
+- for a finding, to review its evidence and source before acting; a result that needs review is not a confirmed finding;
+- for installed apps, that App Info shows an app's permissions and lets the user uninstall it;
+- for a finding that needs review or is high-confidence, that a report can be previewed, and shared only if the user chooses.
+
+**App Info.** For a check of installed apps, "Open App Info" lists the apps that the result names: those with findings, then those not checked whole. The app the user picks opens in Android's own App Info screen (`Settings.ACTION_APPLICATION_DETAILS_SETTINGS` with a `package:` URI). The scanner starts that screen and does nothing else there. Removal and permission changes are the user's own decisions, made in Settings. Starting another app's activity needs no package visibility (`<queries>`). On a phone without that screen, the user gets a message and the app does not crash (`ActivityNotFoundException`).
+
+**False-positive report.** A result can hold findings that need review or are high-confidence. For those, "Report a false positive" lists the findings and opens a preview for the one the user picks (`ReportActivity`, not exported). The project's self-test marker is not offered. The preview shows the exact text that would be shared:
+- the scanner's version;
+- the result, and what was checked: a picked file, a file inside one, a file in a chosen folder, a file inside one of those, or an installed app's APK with the app's version code;
+- the finding's SHA-256 and size;
+- each piece of evidence as the screen shows it, with its source and record, and the decision's notes;
+- the generation, source, revision and date of the data, and the rules' revision;
+- how much of the scan that found it was checked, for an archive, a folder or an app's APKs, as counts by reason.
+
+Names are off by default. A switch adds the finding's own path, or the app's package and APK names, shown as on screen. A report never includes other files' names, other folders' names or other apps. A file that was skipped is only counted under its reason. The engine keeps no archive offsets, so a file inside is identified by its digest. "Share" opens Android's share sheet (`Intent.createChooser` around `ACTION_SEND` with `text/plain`) and passes only `EXTRA_TEXT`, the text shown. The app sends nothing itself and has no reporting address. Where reports go is a maintainer decision (section 10). The preview is rebuilt from memory. Its intent holds only the finding's place in the list, and its saved state holds only the switch. Both new screens fall under open item 1 of `docs/Security_and_Compliance.md`, recents and screenshots, as the main screen does.
+
+**Failing tests.**
+- `DetailsTextTest`: lists past the main screen's limits, and the guidance for each kind of result.
+- `FalsePositiveReportTest`: the fields for each kind of finding, with names off and on, shown visibly.
+- `ReviewActionTest`: a finding inside a picked archive and a file inside it that was skipped survive rendering and export. The details list both. The report has the finding's digest and evidence and counts the skipped file under its reason. It names neither file unless names are on, and then only the finding. The share carries exactly the text shown.
+- `DetailsActivityTest`: the actions offered, the App Info intent, and a phone without App Info.
+- `ReportActivityTest`: the preview, the switch and the share.
+- `MainActivityDetailsTest`: when each details button shows, what it opens, and what the details screen says once the app has restarted.
+
 ### Issue 12 · Measure accuracy (depends on 07, 10, 11)
 
 Steps: 12.1 `evaluate.py` cohorts, categories, known/unseen slices, cluster bootstrap by independence group; 12.2 leakage audit (holdout hashes vs frozen feed and dev cohort); 12.3 `evaluation/dataset-card.md`, minimized results schema; 12.4 `EvaluationContractTest`. **Acceptance.** Tooling reconstructs denominators and intervals. **External.** A real blinded evaluation needs an independent licensed corpus; until then no accuracy figure is claimed and release status stays beta.

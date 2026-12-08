@@ -288,4 +288,56 @@
     <string name="update_now">Update now</string>
     <string name="unmetered_only">Only check on unmetered networks, such as Wi-Fi</string>
     <string name="credit">Indicator data adapted from Julien Voisin and Tek for Échap and contributors. SHA-256 values were extracted, normalized and indexed. CC BY 4.0.\nhttps://github.com/AssoEchap/stalkerware-indicators\nhttps://creativecommons.org/licenses/by/4.0/</string>
+    <!-- Issue 11.3: the details screen, App Info, and the false-positive report, which is shared only by the user. -->
+    <string name="details_file">File details</string>
+    <string name="details_folder">Folder details</string>
+    <string name="details_apps">App check details</string>
+    <string name="details_label">Details</string>
+    <string name="details_not_kept">These details were not kept, because Android closed the app after the scan. Scan again to see them.</string>
+    <string name="details_guidance_heading">What you can do</string>
+    <string name="details_guidance_read_only">This app only reads. It never deletes, moves or changes a file or an app, so what to do about a result is your decision.</string>
+    <string name="details_guidance_finding">Review each finding\'s evidence and where it came from before you act.</string>
+    <string name="details_guidance_review">A result that needs review is not a confirmed finding.</string>
+    <string name="details_guidance_apps">Open App Info to see an app\'s permissions, or to uninstall it yourself.</string>
+    <string name="details_guidance_report">If you think a finding is wrong, you can preview a report and choose whether to share it.</string>
+    <string name="details_app_info">Open App Info</string>
+    <string name="details_report">Report a false positive</string>
+    <string name="details_choose_app">Open App Info for which app?</string>
+    <string name="details_choose_finding">Report which finding?</string>
+    <string name="details_app_info_missing">This phone has no App Info screen for %1$s.</string>
+    <string name="details_picked_file">The file you picked</string>
+    <string name="details_app_unit">%1$s, %2$s</string>
+    <string name="report_heading">Report a false positive</string>
+    <string name="report_intro">This is everything the report contains. It leaves this phone only if you tap Share and choose where it goes. It never contains the file itself.</string>
+    <string name="report_names">Include names</string>
+    <string name="report_names_note">Adds the name of the file or app you report. Other files, folders and apps are never named.</string>
+    <string name="report_share">Share</string>
+    <string name="report_share_title">Share the report</string>
+    <string name="report_not_kept">This report was not kept, because Android closed the app after the scan. Scan again to report a finding.</string>
+    <string name="report_title">False-positive report from %1$s %2$s (%3$d)</string>
+    <string name="report_result_review">Result: needs review</string>
+    <string name="report_result_high">Result: high confidence</string>
+    <string name="report_checked_picked">Checked: a file you picked</string>
+    <string name="report_checked_inside">Checked: a file inside a file you picked</string>
+    <string name="report_checked_folder">Checked: a file in a folder you chose</string>
+    <string name="report_checked_folder_inside">Checked: a file inside a file in a folder you chose</string>
+    <string name="report_checked_app">Checked: an APK file of an installed app, version %1$d</string>
+    <string name="report_name">Name: %1$s</string>
+    <string name="report_app">App: %1$s</string>
+    <plurals name="report_size">
+        <item quantity="one">Size: %1$d byte</item>
+        <item quantity="other">Size: %1$d bytes</item>
+    </plurals>
+    <string name="report_folder_heading">Files in the folder</string>
+    <string name="report_app_heading">APK files of this app</string>
+    <string name="report_group">%1$s (%2$d)</string>
+    <plurals name="report_app_checked_all">
+        <item quantity="one">The APK file was checked.</item>
+        <item quantity="other">All %1$d APK files were checked.</item>
+    </plurals>
+    <plurals name="report_app_checked_some">
+        <item quantity="one">%1$d of %2$d APK file was checked.</item>
+        <item quantity="other">%1$d of %2$d APK files were checked.</item>
+    </plurals>
+    <string name="report_app_missed">Not checked: %1$s (%2$d)</string>
 </resources>

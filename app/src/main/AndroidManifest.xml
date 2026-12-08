@@ -13,6 +13,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Issue 11.3: reached only from the main screen, with a result held in the app's memory. -->
+        <activity android:name=".details.DetailsActivity" android:exported="false" android:label="@string/details_label" />
+        <activity android:name=".details.ReportActivity" android:exported="false" android:label="@string/report_heading" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:node="remove" />
         <!-- WorkManager starts on demand with the app's own configuration (ThreatScannerApp). -->
         <provider android:name="androidx.startup.InitializationProvider"
