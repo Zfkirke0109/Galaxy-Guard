@@ -142,6 +142,72 @@
     <string name="archive_note_cancelled">The check was stopped before it read the archive\'s list of files.</string>
     <string name="archive_note_read_error">The private copy of the archive could not be read.</string>
     <string name="archive_note_other">Its list of files is not whole, so not every file inside was checked.</string>
+    <!-- Issue 11.2: scanning a folder the user chooses. Names are data, shown as in an archive. -->
+    <string name="folder_heading">Folders</string>
+    <string name="scan_folder">Scan a folder</string>
+    <string name="stop_folder">Stop scanning the folder</string>
+    <string name="folder_ready">Checks every file in a folder you choose, its subfolders included, and the files inside any ZIP or APK among them. The scan runs on this phone only and keeps no access to the folder afterwards. It skips files that the app holding them marks as not stored on this phone. That app may download any other file when the scan reads it.</string>
+    <string name="folder_listing_start">Listing the folder…</string>
+    <plurals name="folder_listing">
+        <item quantity="one">Listing the folder: %1$d file found so far…</item>
+        <item quantity="other">Listing the folder: %1$d files found so far…</item>
+    </plurals>
+    <string name="folder_progress">Checking files: %1$d of %2$d…</string>
+    <string name="folder_stopping">Stopping the scan…</string>
+    <string name="folder_interrupted">The folder scan was interrupted. Choose the folder again.</string>
+    <string name="folder_unavailable">That folder cannot be scanned. Choose it again.</string>
+    <string name="folder_no_data">The local indicator data could not be opened, or the project\'s rules could not be read. No file was checked.</string>
+    <string name="folder_failed">The folder scan failed before it could show a result.</string>
+    <!-- A folder scan's result. The folder's name is data from the app that holds it. -->
+    <string name="folder_name">Folder: %1$s</string>
+    <string name="folder_stopped_cancelled">You stopped the scan before it finished.</string>
+    <string name="folder_stopped_timed_out">The scan stopped at its time limit.</string>
+    <string name="folder_lead_high">A file in this folder has a high-confidence finding.</string>
+    <string name="folder_lead_review">A file in this folder needs review.</string>
+    <string name="folder_lead_marker">A file in this folder is the harmless project self-test marker.</string>
+    <string name="folder_lead_no_match">No known match in this database. Every file in this folder was checked, with the files inside its archives. Other threats may be present.</string>
+    <string name="folder_lead_partial">This folder was not checked completely.</string>
+    <string name="folder_lead_unmatched">Nothing that was checked matched this database, but this folder was not checked completely, so there is no result for all of it.</string>
+    <string name="folder_lead_nothing">No file in this folder was checked, so there is no result.</string>
+    <string name="folder_empty">This folder has no files.</string>
+    <plurals name="folder_checked_all">
+        <item quantity="one">The file was checked.</item>
+        <item quantity="other">All %1$d files were checked.</item>
+    </plurals>
+    <plurals name="folder_checked_some">
+        <item quantity="one">%1$d of %2$d file was checked.</item>
+        <item quantity="other">%1$d of %2$d files were checked.</item>
+    </plurals>
+    <plurals name="folder_not_whole_count">
+        <item quantity="one">%1$d folder was not listed whole.</item>
+        <item quantity="other">%1$d folders were not listed whole.</item>
+    </plurals>
+    <string name="folder_not_kept">The details of this scan were not kept. Scan the folder again to see them.</string>
+    <string name="folder_findings">Findings</string>
+    <string name="folder_not_checked">Not checked</string>
+    <string name="folder_not_whole">Folders not listed whole</string>
+    <!-- Names the folder the user chose, whose own path below itself is empty. -->
+    <string name="folder_chosen">The chosen folder</string>
+    <string name="folder_gap_virtual">Virtual files, which have no contents of their own to check</string>
+    <string name="folder_gap_partial">Incomplete files, as while they download</string>
+    <string name="folder_gap_not_local">Not stored on this phone, so not downloaded or checked</string>
+    <string name="folder_gap_changed">Changed while they were being checked. Scan again</string>
+    <string name="folder_gap_oversize">Larger than the %1$d MiB one check reads</string>
+    <string name="folder_gap_access_denied">Access was denied</string>
+    <string name="folder_gap_unavailable">No longer available</string>
+    <string name="folder_gap_stalled">The app that holds them stopped sending data before the end</string>
+    <string name="folder_gap_read_error">Could not be read</string>
+    <string name="folder_gap_timed_out">Not reached before the scan\'s time limit</string>
+    <string name="folder_gap_stopped">Not checked: the scan was stopped</string>
+    <string name="folder_gap_inside">Archives whose files inside were not all checked</string>
+    <string name="folder_event_too_deep">More than %1$s levels below the chosen folder, so not listed</string>
+    <string name="folder_event_limit">Not listed whole: one scan lists at most %1$s entries</string>
+    <string name="folder_event_loading">Still loading in the app that holds them</string>
+    <string name="folder_event_provider_error">The app that holds them reported an error</string>
+    <string name="folder_event_access_denied">Access was denied</string>
+    <string name="folder_event_read_error">Could not be listed</string>
+    <string name="folder_event_timed_out">Not listed before the scan\'s time limit</string>
+    <string name="folder_event_cancelled">Not listed: the scan was stopped</string>
     <!-- Installed apps (issue 08). Package and split names are inserted as plain text. -->
     <string name="apps_heading">Installed apps</string>
     <string name="check_apps">Check installed apps</string>

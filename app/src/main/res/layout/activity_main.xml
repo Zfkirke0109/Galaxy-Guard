@@ -16,6 +16,16 @@
             android:layout_marginTop="20dp" android:accessibilityLiveRegion="polite"
             android:text="@string/ready" android:textIsSelectable="true" android:textSize="17sp" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="28dp" android:text="@string/folder_heading" android:textSize="20sp"
+            android:textStyle="bold" android:accessibilityHeading="true" />
+        <Button android:id="@+id/pick_folder" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/scan_folder" />
+        <Button android:id="@+id/stop_folder" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:visibility="gone" android:text="@string/stop_folder" />
+        <TextView android:id="@+id/folder_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite"
+            android:text="@string/folder_ready" android:textIsSelectable="true" android:textSize="17sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="28dp" android:text="@string/apps_heading" android:textSize="20sp"
             android:textStyle="bold" android:accessibilityHeading="true" />
         <Button android:id="@+id/check_apps" android:layout_width="match_parent" android:layout_height="wrap_content"

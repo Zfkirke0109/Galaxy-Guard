@@ -72,7 +72,7 @@ object ArchiveText {
     }
 
     /** Threat evidence outranks the project's test marker, which outranks no match; no verdict ranks lowest. */
-    private fun rank(verdict: Verdict): Int = when (verdict) {
+    internal fun rank(verdict: Verdict): Int = when (verdict) {
         Verdict.HIGH_CONFIDENCE -> 3
         Verdict.REVIEW -> 2
         Verdict.SELF_TEST -> 1
@@ -154,7 +154,7 @@ object ArchiveText {
     }
 
     @StringRes
-    private fun headline(verdict: Verdict): Int = when (verdict) {
+    internal fun headline(verdict: Verdict): Int = when (verdict) {
         Verdict.HIGH_CONFIDENCE -> R.string.high_confidence
         Verdict.REVIEW -> R.string.review
         Verdict.SELF_TEST -> R.string.marker

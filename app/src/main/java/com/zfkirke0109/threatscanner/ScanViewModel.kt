@@ -86,11 +86,13 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
 }
 
 /**
- * Reads one SAF document through the engine, against the database and the project's [rules]. Cancellation cancels the
- * provider call and closes the stream on a separate thread so a blocked read returns promptly. A document that starts
- * like an APK is copied into [staging] as it is read, and its signature is checked on that copy, as Android on this
- * phone would check it, by [deadline] (a [System.nanoTime] value) at the latest. Issue 11.1: the files inside it are
- * listed from the same copy, by [deadline] too, and checked with the same [lookup].
+ * Reads one SAF document through the engine, against the database and the project's [rules]. Cancellation closes the
+ * stream on a separate thread, so a blocked read returns promptly, and cancels the provider call, which a provider may
+ * never see: Android opens a document for reading as a typed open, which `DocumentsProvider` serves without the
+ * caller's signal, so such an open ends only when the provider answers. A document that starts like an APK is copied
+ * into [staging] as it is read, and its signature is checked on that copy, as Android on this phone would check it, by
+ * [deadline] (a [System.nanoTime] value) at the latest. Issue 11.1: the files inside it are listed from the same copy,
+ * by [deadline] too, and checked with the same [lookup].
  */
 class DocumentReader(
     private val resolver: ContentResolver,

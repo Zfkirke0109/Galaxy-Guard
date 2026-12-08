@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.zfkirke0109.threatscanner.files.FolderState
+import com.zfkirke0109.threatscanner.files.FolderText
 import com.zfkirke0109.threatscanner.packages.InventoryConsent
 import com.zfkirke0109.threatscanner.packages.InventoryScope
 import com.zfkirke0109.threatscanner.packages.InventoryState
@@ -25,8 +27,14 @@ class MainActivity : ComponentActivity() {
     private val model: ScanViewModel by viewModels()
     private val updatesModel: UpdatesViewModel by viewModels()
     private val inventoryModel: InventoryViewModel by viewModels()
+    private val folderModel: FolderViewModel by viewModels()
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.scan(uri)
+    }
+
+    /** Issue 11.2: the system folder picker. The grant it returns is used for one scan and never made persistent. */
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) folderModel.scan(uri)
     }
     private var notice: AlertDialog? = null
 
@@ -46,19 +54,29 @@ class MainActivity : ComponentActivity() {
         val checkApps = findViewById<Button>(R.id.check_apps)
         val stopApps = findViewById<Button>(R.id.stop_apps)
         val apps = findViewById<TextView>(R.id.apps_status)
+        val pickFolder = findViewById<Button>(R.id.pick_folder)
+        val stopFolder = findViewById<Button>(R.id.stop_folder)
+        val folder = findViewById<TextView>(R.id.folder_status)
         pick.setOnClickListener { picker.launch(arrayOf("*/*")) }
         cancel.setOnClickListener { model.cancel() }
         checkApps.setOnClickListener { checkInstalledApps() }
         stopApps.setOnClickListener { inventoryModel.stop() }
-        // One read at a time: a file scan and a check of installed apps do not run together.
+        pickFolder.setOnClickListener { folderPicker.launch(null) }
+        stopFolder.setOnClickListener { folderModel.stop() }
+        // One read at a time: a file scan, a folder scan and a check of installed apps do not run together.
         val controls = {
             val scanning = model.state.value == ScreenState.Busy
             val checking = inventoryModel.state.value as? InventoryState.Busy
-            pick.isEnabled = !scanning && checking == null
-            checkApps.isEnabled = !scanning && checking == null
+            val listing = folderModel.state.value as? FolderState.Busy
+            val idle = !scanning && checking == null && listing == null
+            pick.isEnabled = idle
+            checkApps.isEnabled = idle
+            pickFolder.isEnabled = idle
             cancel.visibility = if (scanning) View.VISIBLE else View.GONE
             stopApps.visibility = if (checking != null) View.VISIBLE else View.GONE
             stopApps.isEnabled = checking?.stopping == false
+            stopFolder.visibility = if (listing != null) View.VISIBLE else View.GONE
+            stopFolder.isEnabled = listing?.stopping == false
         }
         model.state.observe(this) { current ->
             status.text = ReportText.render(this, current)
@@ -66,6 +84,10 @@ class MainActivity : ComponentActivity() {
         }
         inventoryModel.state.observe(this) { current ->
             apps.text = InventoryText.render(this, current)
+            controls()
+        }
+        folderModel.state.observe(this) { current ->
+            folder.text = FolderText.render(this, current)
             controls()
         }
         showUpdates()
