@@ -62,6 +62,18 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
     // Issue 09: self-signed certificates for disposable test keys. Robolectric already brings bcprov 1.86.
     testImplementation("org.bouncycastle:bcpkix-jdk18on:1.86")
+    // Issue 13.2: Google's Accessibility Test Framework checks each screen on the JVM. Test-only: nothing of it ships.
+    testImplementation("com.google.android.apps.common.testing.accessibility.framework:accessibility-test-framework:4.1.1")
+    constraints {
+        // ATF 4.1.1 asks for protobuf-javalite 3.19.1 and jsoup 1.15.1, which have published advisories (OSV,
+        // 2026-12-08). The JVM tests take the fixed releases instead.
+        testImplementation("com.google.protobuf:protobuf-javalite:3.25.9") {
+            because("CVE-2022-3171, CVE-2022-3510 and CVE-2024-7254 are fixed in 3.25.5 and later")
+        }
+        testImplementation("org.jsoup:jsoup:1.24.1") {
+            because("CVE-2022-36033, CVE-2026-71497 and CVE-2026-75140 are fixed in 1.23.2 and later")
+        }
+    }
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

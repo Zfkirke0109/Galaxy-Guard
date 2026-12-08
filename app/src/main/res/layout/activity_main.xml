@@ -12,8 +12,9 @@
             android:minHeight="48dp" android:layout_marginTop="20dp" android:text="@string/pick" />
         <Button android:id="@+id/cancel" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:visibility="gone" android:text="@string/cancel" />
+        <!-- Selectable text is a long-press target, so each status line is at least 48dp tall (issue 13.2). -->
         <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="20dp" android:accessibilityLiveRegion="polite"
+            android:minHeight="48dp" android:layout_marginTop="20dp" android:accessibilityLiveRegion="polite"
             android:text="@string/ready" android:textIsSelectable="true" android:textSize="17sp" />
         <Button android:id="@+id/file_details" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/details_file"
@@ -26,7 +27,7 @@
         <Button android:id="@+id/stop_folder" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:visibility="gone" android:text="@string/stop_folder" />
         <TextView android:id="@+id/folder_status" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite"
+            android:minHeight="48dp" android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite"
             android:text="@string/folder_ready" android:textIsSelectable="true" android:textSize="17sp" />
         <Button android:id="@+id/folder_details" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/details_folder"
@@ -39,7 +40,7 @@
         <Button android:id="@+id/stop_apps" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:visibility="gone" android:text="@string/stop_apps" />
         <TextView android:id="@+id/apps_status" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite"
+            android:minHeight="48dp" android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite"
             android:text="@string/apps_ready" android:textIsSelectable="true" android:textSize="17sp" />
         <Button android:id="@+id/apps_details" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/details_apps"
@@ -51,7 +52,7 @@
             android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite" android:textColor="?android:attr/colorError"
             android:textSize="17sp" android:textStyle="bold" android:visibility="gone" />
         <TextView android:id="@+id/update_status" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="12dp" android:textIsSelectable="true" android:textSize="17sp" />
+            android:minHeight="48dp" android:layout_marginTop="12dp" android:textIsSelectable="true" android:textSize="17sp" />
         <Button android:id="@+id/update_now" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:minHeight="48dp" android:layout_marginTop="12dp" android:text="@string/update_now"
             android:visibility="gone" />

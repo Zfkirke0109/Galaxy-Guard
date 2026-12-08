@@ -66,7 +66,7 @@ CI also runs the upstream [TUF conformance suite](https://github.com/theupdatefr
 
 ## Test the stock S26
 
-With owner-authorized ADB already connected, start with read-only inventory and record only the minimum device fields. The starter does not require ADB on an end user's phone.
+With owner-authorized ADB already connected, start with read-only inventory and record only the minimum device fields. The starter does not require ADB on an end user's phone. `python3 tools/device_check.py --fields-only` reads exactly the five fields below and writes them to a JSON record, and `--plan` prints every command a full run would send without asking the device anything. A full run installs the commit's debug APKs with `install -r`, runs the instrumented suites and then the performance harness, and records the APK digests and each test's outcome. It never uninstalls, clears data or changes a setting (issue 13.5).
 
 ```sh
 adb shell getprop ro.product.model
@@ -78,7 +78,7 @@ adb shell getconf PAGE_SIZE
 
 | Scenario | Expected observations |
 |---|---|
-| Clean install, light/dark theme, 200% text, TalkBack, rotate, split-screen | Picker and results reachable, status readable aloud, controls visible, no clipped system bars. Interrupted work restores a truthful state. |
+| Clean install, light/dark theme, 200% text, TalkBack, rotate, split-screen | Picker and results reachable, status readable aloud, controls visible, no clipped system bars. Interrupted work restores a truthful state. On the host, the Accessibility Test Framework checks every screen in the light and dark themes at 100% and 200% text, 360 dp and 900 dp wide (issue 13.2). TalkBack, rotation and split-screen are checked on the phone. |
 | Two supplied fixtures picked from local storage | Marker → self-test. Ordinary text → no known match. Neither produces a high-confidence alert. |
 | No network, slow provider, canceled selection, read grant revoked or folder removed | Offline seed still scans local files. Errors/cancellations preserve scope and never become a clean verdict. |
 | Long local file, oversized/empty files, provider returns a pipe | EOF and inclusive byte boundaries are correct. UI remains responsive. Cancellation discards late results. |
