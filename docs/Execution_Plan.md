@@ -83,7 +83,8 @@ Design rules carried from the contracts:
 | `withdrawals.json` | 1 | reviewers → publisher | `{source, sha256, reason, reviewer, time}`. Withdraws only that record from that source. Another source's record for the same digest survives. |
 | `catalog.json` | 1 | publisher → client (TUF target) | schema, generation (monotonic int), min_reader, data_as_of, sources [{id, revision, commit_utc, license, attribution}], counts, target names + SHA-256 of each record file, category policy. Equal generation + equal digest is a no-op. Lower generation, or equal generation with different content, is rejected. |
 | Evidence store schema | 2 | app migrations | Tables per Detection contract: `source`, `generation`, `artifact_evidence`, `withdrawal`, `active_generation` (single row), later `package_identity`, `review_rule`, `local_exception`. v1 seed imported as generation 1 at first start after verifying provenance digests. |
-| Evaluation CSV | 2 | partner → `tools/evaluate.py` | v1 columns plus optional `category`, `cohort`, `independence_group`, `artifact_type`, `hash_known` (known vs unseen slice). |
+| Evaluation CSV | 2 | partner → `tools/evaluate.py` | v1 columns plus optional `cohort` (dev, test), `category` (malware, surveillance, pua), `finding_category`, `cluster`, `sha256`, `first_seen` and `exclusion` (conflict, inaccessible, test-marker, out-of-scope), in any order (issue 12). Truth may also be `unknown`. The known and unseen slices come from the frozen feed's digest lists, not from a column. |
+| Evaluation report | 1 | `tools/evaluate.py` → reviewers | `ats-evaluation-report-v1`, described by `evaluation/results-schema.json`, whose every object closes its keys. Counts, denominators, Wilson and cluster bootstrap intervals, settings, gates, the freeze manifest and the SHA-256 of each input. No unit ID, digest, cluster, date of a unit, file name or package. |
 
 ## 6. Android permissions and channels
 
@@ -306,6 +307,41 @@ Names are off by default. A switch adds the finding's own path, or the app's pac
 ### Issue 12 · Measure accuracy (depends on 07, 10, 11)
 
 Steps: 12.1 `evaluate.py` cohorts, categories, known/unseen slices, cluster bootstrap by independence group; 12.2 leakage audit (holdout hashes vs frozen feed and dev cohort); 12.3 `evaluation/dataset-card.md`, minimized results schema; 12.4 `EvaluationContractTest`. **Acceptance.** Tooling reconstructs denominators and intervals. **External.** A real blinded evaluation needs an independent licensed corpus; until then no accuracy figure is claimed and release status stays beta.
+
+Refined in 12. Everything here runs on the host, on synthetic rows. No sample is fetched, opened or run, and no accuracy figure is claimed. A real evaluation needs an independent, licensed corpus and a partner, which are external (section 10, item 7).
+
+**12.1 Rows, cohorts, categories and intervals.** `tools/evaluate.py` keeps `evaluate(rows)` as it is: strict rows of known truth, with the same metrics and Wilson intervals. A new `report(...)` builds the full report around it, and the command prints that report. A row is one independent unit or one cluster representative. The CSV keeps the three required columns and the optional `coverage`, and adds optional columns, in any order:
+- `cohort`: `dev` or `test` (default `test`). Metrics are given for each cohort, and gates use `test` only.
+- `category`: the truth category of a malicious unit, `malware`, `surveillance` or `pua`, kept apart as `docs/Detection_and_Accuracy.md` requires. Sensitivity and coverage are also given for each category.
+- `finding_category`: the category the scanner reported for a `high` or `review` decision. Review counts on completed benign units are also given for each category.
+- `cluster`: the independence group or family, by default the unit itself. It drives the cluster bootstrap.
+- `sha256`: the unit's digest, for deduplication and the leakage audit.
+- `first_seen`: the date the unit was first seen, for the chronological holdout.
+- `exclusion`: `conflict`, `inaccessible`, `test-marker` or `out-of-scope`. An excluded row is counted under its reason and cohort and kept out of every metric.
+
+Truth may also be `unknown`. Such a row is counted and kept out of every metric, as `docs/Detection_and_Accuracy.md` requires. Every other combination that `evaluate` refuses is still refused.
+
+For every rate, the report gives the Wilson interval and a percentile interval from a cluster bootstrap: clusters are drawn with replacement, by default 2,000 times, from a seeded generator that the report records. A replicate whose denominator is empty is counted and left out. For a gate stated as a bound, the more conservative of the two bounds applies. The report gives the test cohort's prevalence, and the precision expected from its sensitivity and false-alert rate at deployment prevalences of 0.1% and 1%, or at those given.
+
+**12.2 Leakage audit.** Before any metric, the audit refuses:
+- a digest given twice: identical binaries must be one row;
+- a cluster with rows in both cohorts;
+- with a cutoff, a row without `first_seen`, a `dev` row after the cutoff or a `test` row on or before it.
+
+With the frozen feed's digest lists (`--feed`, one SHA-256 per line, as in `seed/echap.sha256`), every row needs a digest. The audit records how many test units of each truth the feed already holds. It splits the test cohort into the slices `known` (its digest is in the feed), `unseen-hash` (not in the feed, but another unit of its cluster is) and `unseen-family` (neither), and gives the metrics for each.
+
+**12.3 Freeze, dataset card and results.** `--freeze` reads a manifest: the claim tested, the commit, the APK's SHA-256, the rules' revision, the data's generation and source revisions, the cutoff and when they were frozen. The cutoff comes from it. `evaluation/dataset-card.md` is a template for the population, sources and licenses, labelling and adjudication, cohorts and cutoff, deduplication and clusters, exclusions and limitations. `evaluation/results-schema.json` describes the report. The tool checks its own report against the schema before printing it, and every object in the schema closes its keys. The report holds counts, denominators, intervals, settings, the gates, the freeze manifest and the SHA-256 of each input file. It holds no unit ID, digest, cluster, file name or package. Run twice on the same inputs and seed, it is identical, so a reviewer can rebuild every denominator and interval.
+
+**Gates.** On the test cohort, as declared in `docs/Detection_and_Accuracy.md`:
+- precision of high alerts: lower bound at least 99%;
+- false alerts: the larger upper bound of the two false-positive rates at most 0.1%, with at least 4,000 completed benign units;
+- sensitivity: lower bound at least 80% on at least 500 malicious units;
+- coverage: at least 98% for each truth class;
+- review burden: at most 2% of completed benign units.
+
+A gate without a denominator has not passed. The report says whether every gate passed. That also needs a freeze manifest, the feed and a checked cutoff. Otherwise the status stays beta, and the report lists what failed.
+
+**Failing tests.** `tests/test_evaluation.py`, `EvaluationContractTest`: the leakage audit; incomplete and unreadable units in each denominator; undefined metrics as null; a high alert with partial coverage; a corpus too small to support release; unknown truth and exclusions counted and kept out; categories and slices; bootstrap intervals that widen when clusters are correlated, identical across runs; the schema check, and no unit identifier in the report; bounded inputs.
 
 ### Issue 13 · Device and distribution validation (depends on 07–11)
 

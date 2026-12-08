@@ -1,0 +1,826 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ats-evaluation-report-v1",
+  "title": "Android Threat Scanner evaluation report",
+  "description": "Written by tools/evaluate.py (issue 12). Counts, denominators, intervals, settings, gates, the freeze manifest and the SHA-256 of each input file. It holds no unit ID, digest, cluster, file name or package; every object closes its keys.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "inputs",
+    "freeze",
+    "settings",
+    "leakage",
+    "cohorts",
+    "gates",
+    "release_gates_met",
+    "not_met"
+  ],
+  "properties": {
+    "schema": {
+      "const": "ats-evaluation-report-v1"
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rows_sha256",
+        "feed"
+      ],
+      "properties": {
+        "rows_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hex64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "feed": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "files_sha256",
+                "digests"
+              ],
+              "properties": {
+                "files_sha256": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/hex64"
+                  },
+                  "maxItems": 64
+                },
+                "digests": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "freeze": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/freeze"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bootstrap_replicates",
+        "bootstrap_seed",
+        "deployment_prevalences"
+      ],
+      "properties": {
+        "bootstrap_replicates": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "bootstrap_seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deployment_prevalences": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/proportion"
+          }
+        }
+      }
+    },
+    "leakage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cutoff",
+        "feed_overlap"
+      ],
+      "properties": {
+        "cutoff": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "feed_overlap": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "benign",
+                "malicious",
+                "unknown"
+              ],
+              "properties": {
+                "benign": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "malicious": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unknown": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "cohorts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dev",
+        "test"
+      ],
+      "properties": {
+        "dev": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/cohort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/cohort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "precision_high",
+        "false_alerts",
+        "sensitivity_high",
+        "coverage",
+        "review_burden"
+      ],
+      "properties": {
+        "precision_high": {
+          "$ref": "#/$defs/gate"
+        },
+        "false_alerts": {
+          "$ref": "#/$defs/gate"
+        },
+        "sensitivity_high": {
+          "$ref": "#/$defs/gate"
+        },
+        "coverage": {
+          "$ref": "#/$defs/gate"
+        },
+        "review_burden": {
+          "$ref": "#/$defs/gate"
+        }
+      }
+    },
+    "release_gates_met": {
+      "type": "boolean"
+    },
+    "not_met": {
+      "type": "array",
+      "maxItems": 7,
+      "items": {
+        "enum": [
+          "precision_high",
+          "false_alerts",
+          "sensitivity_high",
+          "coverage",
+          "review_burden",
+          "feed",
+          "freeze"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "hex64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "proportion": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "interval": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/proportion"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "value": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/proportion"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "n",
+        "events",
+        "value",
+        "wilson95"
+      ],
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "value": {
+          "$ref": "#/$defs/value"
+        },
+        "wilson95": {
+          "$ref": "#/$defs/interval"
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "n",
+        "events",
+        "value",
+        "wilson95",
+        "bootstrap95",
+        "bootstrap_undefined"
+      ],
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "value": {
+          "$ref": "#/$defs/value"
+        },
+        "wilson95": {
+          "$ref": "#/$defs/interval"
+        },
+        "bootstrap95": {
+          "$ref": "#/$defs/interval"
+        },
+        "bootstrap_undefined": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "coverage_benign",
+        "coverage_malicious",
+        "false_alerts_per_eligible_benign",
+        "fpr_completed_high",
+        "precision_high",
+        "recall_end_to_end_high",
+        "review_rate_completed_benign"
+      ],
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/metric"
+        },
+        "coverage_benign": {
+          "$ref": "#/$defs/metric"
+        },
+        "coverage_malicious": {
+          "$ref": "#/$defs/metric"
+        },
+        "false_alerts_per_eligible_benign": {
+          "$ref": "#/$defs/metric"
+        },
+        "fpr_completed_high": {
+          "$ref": "#/$defs/metric"
+        },
+        "precision_high": {
+          "$ref": "#/$defs/metric"
+        },
+        "recall_end_to_end_high": {
+          "$ref": "#/$defs/metric"
+        },
+        "review_rate_completed_benign": {
+          "$ref": "#/$defs/metric"
+        }
+      }
+    },
+    "rates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "coverage_benign",
+        "coverage_malicious",
+        "false_alerts_per_eligible_benign",
+        "fpr_completed_high",
+        "precision_high",
+        "recall_end_to_end_high",
+        "review_rate_completed_benign"
+      ],
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/rate"
+        },
+        "coverage_benign": {
+          "$ref": "#/$defs/rate"
+        },
+        "coverage_malicious": {
+          "$ref": "#/$defs/rate"
+        },
+        "false_alerts_per_eligible_benign": {
+          "$ref": "#/$defs/rate"
+        },
+        "fpr_completed_high": {
+          "$ref": "#/$defs/rate"
+        },
+        "precision_high": {
+          "$ref": "#/$defs/rate"
+        },
+        "recall_end_to_end_high": {
+          "$ref": "#/$defs/rate"
+        },
+        "review_rate_completed_benign": {
+          "$ref": "#/$defs/rate"
+        }
+      }
+    },
+    "decisions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "high",
+        "incomplete",
+        "none",
+        "review"
+      ],
+      "properties": {
+        "high": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "incomplete": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "none": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "review": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "scopes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "complete",
+        "partial",
+        "unreadable"
+      ],
+      "properties": {
+        "complete": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partial": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unreadable": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "benign",
+        "malicious"
+      ],
+      "properties": {
+        "benign": {
+          "$ref": "#/$defs/decisions"
+        },
+        "malicious": {
+          "$ref": "#/$defs/decisions"
+        }
+      }
+    },
+    "coverage_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "benign",
+        "malicious"
+      ],
+      "properties": {
+        "benign": {
+          "$ref": "#/$defs/scopes"
+        },
+        "malicious": {
+          "$ref": "#/$defs/scopes"
+        }
+      }
+    },
+    "category": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "units",
+        "recall_end_to_end_high",
+        "coverage"
+      ],
+      "properties": {
+        "units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recall_end_to_end_high": {
+          "$ref": "#/$defs/rate"
+        },
+        "coverage": {
+          "$ref": "#/$defs/rate"
+        }
+      }
+    },
+    "categories": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "malware",
+        "surveillance",
+        "pua",
+        "unspecified"
+      ],
+      "properties": {
+        "malware": {
+          "$ref": "#/$defs/category"
+        },
+        "surveillance": {
+          "$ref": "#/$defs/category"
+        },
+        "pua": {
+          "$ref": "#/$defs/category"
+        },
+        "unspecified": {
+          "$ref": "#/$defs/category"
+        }
+      }
+    },
+    "review_by_finding_category": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "malware",
+        "surveillance",
+        "pua",
+        "unspecified"
+      ],
+      "properties": {
+        "malware": {
+          "$ref": "#/$defs/rate"
+        },
+        "surveillance": {
+          "$ref": "#/$defs/rate"
+        },
+        "pua": {
+          "$ref": "#/$defs/rate"
+        },
+        "unspecified": {
+          "$ref": "#/$defs/rate"
+        }
+      }
+    },
+    "expected_precision": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "prevalence",
+          "value"
+        ],
+        "properties": {
+          "prevalence": {
+            "$ref": "#/$defs/proportion"
+          },
+          "value": {
+            "$ref": "#/$defs/value"
+          }
+        }
+      }
+    },
+    "slice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "units",
+        "metrics"
+      ],
+      "properties": {
+        "units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "metrics": {
+          "$ref": "#/$defs/rates"
+        }
+      }
+    },
+    "slices": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "known",
+            "unseen-hash",
+            "unseen-family"
+          ],
+          "properties": {
+            "known": {
+              "$ref": "#/$defs/slice"
+            },
+            "unseen-hash": {
+              "$ref": "#/$defs/slice"
+            },
+            "unseen-family": {
+              "$ref": "#/$defs/slice"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "excluded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conflict",
+        "inaccessible",
+        "out-of-scope",
+        "test-marker"
+      ],
+      "properties": {
+        "conflict": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inaccessible": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "out-of-scope": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "test-marker": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "cohort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "units",
+        "scored",
+        "clusters",
+        "unknown_truth",
+        "excluded",
+        "prevalence",
+        "counts",
+        "coverage_counts",
+        "metrics",
+        "categories",
+        "review_by_finding_category",
+        "expected_precision",
+        "slices"
+      ],
+      "properties": {
+        "units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scored": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "clusters": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown_truth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "excluded": {
+          "$ref": "#/$defs/excluded"
+        },
+        "prevalence": {
+          "$ref": "#/$defs/rate"
+        },
+        "counts": {
+          "$ref": "#/$defs/counts"
+        },
+        "coverage_counts": {
+          "$ref": "#/$defs/coverage_counts"
+        },
+        "metrics": {
+          "$ref": "#/$defs/metrics"
+        },
+        "categories": {
+          "$ref": "#/$defs/categories"
+        },
+        "review_by_finding_category": {
+          "$ref": "#/$defs/review_by_finding_category"
+        },
+        "expected_precision": {
+          "$ref": "#/$defs/expected_precision"
+        },
+        "slices": {
+          "$ref": "#/$defs/slices"
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measure",
+        "direction",
+        "threshold",
+        "estimate",
+        "units",
+        "minimum_units",
+        "passed"
+      ],
+      "properties": {
+        "measure": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "direction": {
+          "enum": [
+            "at_least",
+            "at_most"
+          ]
+        },
+        "threshold": {
+          "$ref": "#/$defs/proportion"
+        },
+        "estimate": {
+          "$ref": "#/$defs/value"
+        },
+        "units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minimum_units": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "passed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "freeze": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim",
+        "commit",
+        "apk_sha256",
+        "rules_revision",
+        "database_generation",
+        "source_revisions",
+        "cutoff",
+        "frozen_at"
+      ],
+      "properties": {
+        "claim": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "apk_sha256": {
+          "$ref": "#/$defs/hex64"
+        },
+        "rules_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "database_generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source_revisions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "cutoff": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "frozen_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      }
+    }
+  }
+}
