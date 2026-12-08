@@ -235,6 +235,68 @@ public final class ArchiveBudgetTest {
             read(archive().add(file("a.txt", "harmless a\n")).beforeDirectory(unmagic).build()).events, "a block without its magic");
     }
 
+    /**
+     * Android's own signing tools pad the bytes before an APK Signing Block with zeros so that the block starts on a
+     * 4096-byte page, so almost every signed APK has such padding. It is accounted for only as exactly that: fewer than a
+     * page of zero bytes, ending on a page where a well-formed signing block starts.
+     */
+    public static void testZerosThatPutASigningBlockOnAPageAreNotUnreferencedData() throws Exception {
+        byte[] block = signingBlock(utf8("harmless signature bytes"));
+        int end = directoryOffset(apkEntries().build());
+        int padding = PAGE - end % PAGE;
+        that(padding > 1 && padding < PAGE, "the entries end inside the first page: " + end);
+        ArchiveListing apk = read(apkEntries().beforeDirectory(concat(new byte[padding], block)).build());
+        equal(2, apk.members.size(), "both members");
+        that(apk.complete(), "padding that puts the block on a page is part of an APK: " + apk);
+
+        byte[] marked = new byte[padding];
+        marked[padding / 2] = 1;
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA), read(apkEntries().beforeDirectory(concat(marked, block)).build()).events,
+            "padding that is not all zeros");
+        byte[] header = new byte[padding];
+        System.arraycopy(new byte[] {'P', 'K', 3, 4}, 0, header, 0, 4);
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA), read(apkEntries().beforeDirectory(concat(header, block)).build()).events,
+            "padding that starts like a local header");
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA),
+            read(apkEntries().beforeDirectory(concat(new byte[padding - 1], block)).build()).events, "zeros that leave the block off its page");
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA),
+            read(apkEntries().beforeDirectory(concat(new byte[padding + PAGE], block)).build()).events, "more than a page of zeros");
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA), read(apkEntries().beforeDirectory(new byte[padding]).build()).events,
+            "zeros with no signing block after them");
+        byte[] broken = block.clone();
+        broken[0] ^= 1;
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA),
+            read(apkEntries().beforeDirectory(concat(new byte[padding], broken)).build()).events, "zeros before a broken block");
+        // Zeros that put the next entry, not a signing block, on a page.
+        int first = directoryOffset(archive().add(file("AndroidManifest.xml", "harmless manifest\n")).build());
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA),
+            read(archive().add(file("AndroidManifest.xml", "harmless manifest\n")).after(0, new byte[PAGE - first % PAGE])
+                .add(file("classes.dex", "harmless text\n").deflated()).beforeDirectory(block).build()).events,
+            "zeros between entries");
+        // Entries that end on a page need no padding, so a page of zeros after them is not padding either.
+        equal(PAGE, directoryOffset(pageOfEntries().build()), "the entries end on a page");
+        that(read(pageOfEntries().beforeDirectory(block).build()).complete(), "a block right after them");
+        equal(Set.of(ArchiveEvent.UNREFERENCED_DATA), read(pageOfEntries().beforeDirectory(concat(new byte[PAGE], block)).build()).events,
+            "a whole page of zeros");
+    }
+
+    private static final int PAGE = 4096;
+
+    /** One stored entry whose local record fills the first page exactly: a 30-byte header, its name and its text. */
+    private static Zips.Archive pageOfEntries() {
+        return archive().add(file("filler.txt", "x".repeat(PAGE - 30 - "filler.txt".length())));
+    }
+
+    private static Zips.Archive apkEntries() {
+        return archive().add(file("AndroidManifest.xml", "harmless manifest\n"), file("classes.dex", "harmless text\n").deflated());
+    }
+
+    /** Where the central directory of an archive without a comment starts, as its end record gives it. */
+    private static int directoryOffset(byte[] zip) {
+        int at = zip.length - 22 + 16;
+        return (zip[at] & 0xff) | (zip[at + 1] & 0xff) << 8 | (zip[at + 2] & 0xff) << 16 | (zip[at + 3] & 0xff) << 24;
+    }
+
     public static void testDuplicateNamesAreEachReadAndFlagged() throws Exception {
         ArchiveListing listing = read(zip(file("a.txt", "harmless first a\n"), file("b.txt", "harmless b\n"),
             file("a.txt", "harmless second a\n").deflated()));

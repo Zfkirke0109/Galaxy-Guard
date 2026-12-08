@@ -91,6 +91,8 @@ public final class ArchiveReader {
     /** Info-ZIP's Unicode Path extra field. */
     private static final int UNICODE_PATH = 0x7075;
     private static final byte[] SIGNING_BLOCK_MAGIC = "APK Sig Block 42".getBytes(StandardCharsets.US_ASCII);
+    /** The page an APK Signing Block is aligned to, by zero padding before it. */
+    private static final int PAGE = 4096;
     private static final byte[] PAD = new byte[1];
     private static final String ELLIPSIS = String.valueOf((char) 0x2026);
     private static final char[] HEX = "0123456789abcdef".toCharArray();
@@ -453,7 +455,8 @@ public final class ArchiveReader {
 
     /**
      * Places each entry's local record, checks its local header against the directory, and judges whether the entries,
-     * with any APK Signing Block, account for every byte before the directory exactly once.
+     * with any APK Signing Block and the zero padding that puts it on a page, account for every byte before the
+     * directory exactly once.
      */
     private void layout(ArchiveSource source, Directory directory, Set<ArchiveEvent> events) throws Stopped {
         long bound = directory.offset;
@@ -475,7 +478,7 @@ public final class ArchiveReader {
         for (long[] extent : extents) {
             if (extent[0] < covered) {
                 events.add(ArchiveEvent.OVERLAPPING_DATA);
-            } else if (extent[0] > covered && placed) {
+            } else if (extent[0] > covered && placed && !(extent[0] == block && pagePadding(source, covered, block))) {
                 events.add(ArchiveEvent.UNREFERENCED_DATA);
             }
             covered = Math.max(covered, extent[1]);
@@ -533,6 +536,21 @@ public final class ArchiveReader {
         }
         entry.dataStart = dataStart;
         entry.recordEnd = recordEnd;
+    }
+
+    /**
+     * Whether the bytes from [from] to [to], where an APK Signing Block starts, are the padding Android's signing tools
+     * put before it so that it starts on a page: fewer than a page of them, all zero. Zeros hold nothing that a reader
+     * of local headers could take for an entry.
+     */
+    private boolean pagePadding(ArchiveSource source, long from, long to) throws Stopped {
+        if (to % PAGE != 0 || to - from >= PAGE) return false;
+        byte[] padding = new byte[(int) (to - from)];
+        readFully(source, from, padding, 0, padding.length);
+        for (byte b : padding) {
+            if (b != 0) return false;
+        }
+        return true;
     }
 
     private static boolean agrees(long local, long central, boolean deferred) {

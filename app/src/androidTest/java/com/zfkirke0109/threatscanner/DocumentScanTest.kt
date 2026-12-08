@@ -17,6 +17,7 @@ import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.packages.ApkCheck
 import com.zfkirke0109.threatscanner.packages.ApkInspection
 import com.zfkirke0109.threatscanner.packages.ApkStaging
+import com.zfkirke0109.threatscanner.packages.ArchiveCheck
 import com.zfkirke0109.threatscanner.packages.InstalledArtifactSource
 import java.io.File
 import java.util.concurrent.Executors
@@ -149,6 +150,12 @@ class DocumentScanTest {
         assertEquals(installed.versionCode, apk.versionCode)
         assertEquals(ReportText.render(context, state!!), status(scenario))
         assertTrue(report.sha256 != null)
+        // Issue 11.1: its files are listed from the same copy and checked against the same generation.
+        val archive = ((state as ScreenState.Done).archive as ArchiveCheck.Listed).report
+        assertEquals(archive.events.toString(), Coverage.COMPLETE, archive.coverage)
+        assertEquals(Verdict.NO_KNOWN_MATCH, archive.verdict)
+        assertEquals(report.database, archive.database)
+        assertTrue(archive.members.any { it.listed.path == listOf("AndroidManifest.xml") })
         val staged = File(context.cacheDir, ThreatScannerApp.STAGING_DIR).list().orEmpty()
         assertEquals("no copy outlives its check", 0, staged.size)
     }

@@ -1,9 +1,13 @@
 package com.zfkirke0109.threatscanner
 
+import com.zfkirke0109.threatscanner.engine.archive.ArchiveEvent
+import com.zfkirke0109.threatscanner.engine.archive.ArchiveListing
 import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
 import com.zfkirke0109.threatscanner.engine.identity.SignerSet
 import com.zfkirke0109.threatscanner.engine.policy.Decision
 import com.zfkirke0109.threatscanner.engine.policy.Review
+import com.zfkirke0109.threatscanner.engine.report.ArchiveReport
+import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Evidence
@@ -12,6 +16,7 @@ import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.packages.ApkCheck
 import com.zfkirke0109.threatscanner.packages.ApkInspection
+import com.zfkirke0109.threatscanner.packages.ArchiveCheck
 import com.zfkirke0109.threatscanner.packages.DocumentResult
 import java.util.EnumSet
 import org.junit.Assert.assertEquals
@@ -266,9 +271,96 @@ class ScanControllerTest {
         assertEquals("state saved by an earlier version", ScreenState.Done(clean), controller().state)
     }
 
+    /** Issue 11.1: two files inside a ZIP, one matched for review and one encrypted, so not read. */
+    private val flaggedArchive = ArchiveCheck.Listed(
+        ArchiveReport.of(
+            ArchiveListing(
+                listOf(
+                    ArchiveListing.Member(listOf(MEMBER_NAME), MEMBER_DIGEST, 69, emptySet(), null),
+                    ArchiveListing.Member(listOf("locked.txt"), null, 0, EnumSet.of(ArchiveEvent.ENCRYPTED), null),
+                ),
+                emptySet(),
+                2,
+            ),
+            listOf(ScanReport.complete(Verdict.REVIEW, MEMBER_DIGEST, 69, db, listOf(Evidence("lab", "lab-11:v1", Evidence.EXACT_HASH, "malware"))), null),
+        ),
+    )
+
+    @Test fun anArchiveCheckIsPublishedWithItsReport() {
+        val c = controller()
+        c.start { DocumentResult(clean, null, flaggedArchive) }
+        worker.runNext(); ui.drain()
+        assertEquals(ScreenState.Done(clean, null, flaggedArchive), c.state)
+        assertEquals(listOf(ScreenState.Busy, ScreenState.Done(clean, null, flaggedArchive)), published)
+    }
+
+    /** After the process dies, an archive's verdict and coverage are kept, so the result still says what was found, but nothing named inside it. */
+    @Test fun processDeathKeepsTheArchivesVerdictButNoNameFromInsideIt() {
+        val c = controller()
+        c.start { DocumentResult(clean, null, flaggedArchive) }
+        worker.runNext(); ui.drain()
+        assertEquals(ScreenState.Done(clean, null, ArchiveCheck.NotKept(Verdict.REVIEW, Coverage.PARTIAL)), controller().state)
+        val saved = store.map.values.joinToString(" ")
+        assertFalse(saved, saved.contains(MEMBER_NAME))
+        assertFalse(saved, saved.contains("locked.txt"))
+        assertFalse(saved, saved.contains(MEMBER_DIGEST))
+        assertFalse(saved, saved.contains("lab-11"))
+        // What was restored is saved again as it was.
+        assertEquals(ScreenState.Done(clean, null, ArchiveCheck.NotKept(Verdict.REVIEW, Coverage.PARTIAL)), controller().state)
+    }
+
+    @Test fun anArchiveThatWasNotCopiedRestoresAsSuch() {
+        val c = controller()
+        c.start { DocumentResult(clean, ApkCheck.NotCopied, ArchiveCheck.NotCopied) }
+        worker.runNext(); ui.drain()
+        assertEquals(ScreenState.Done(clean, ApkCheck.NotKept, ArchiveCheck.NotCopied), controller().state)
+    }
+
+    @Test fun aReportWithoutAnArchiveCheckRestoresWithoutOne() {
+        val c = controller()
+        c.start { DocumentResult(clean, null, flaggedArchive) }
+        worker.runNext(); ui.drain()
+        c.start { DocumentResult(clean) }
+        worker.runNext(); ui.drain()
+        assertEquals("a later scan clears the saved check", ScreenState.Done(clean), controller().state)
+        store.map.remove("report.archive")
+        assertEquals("state saved by an earlier version", ScreenState.Done(clean), controller().state)
+    }
+
+    /** Only what an archive check can produce is restored: anything else restores the empty screen. */
+    @Test fun savedArchiveStateTheEngineCannotHaveWrittenFallsBackToReady() {
+        val c = controller()
+        c.start { DocumentResult(clean, null, flaggedArchive) }
+        worker.runNext(); ui.drain()
+        val good = HashMap(store.map)
+        listOf(
+            arrayListOf("NONE", "COMPLETE"),
+            arrayListOf("NO_KNOWN_MATCH", "PARTIAL"),
+            arrayListOf("REVIEW", "INCOMPLETE"),
+            arrayListOf("NO_KNOWN_MATCH", "INCOMPLETE"),
+            arrayListOf("SUSPICIOUS", "PARTIAL"),
+            arrayListOf("REVIEW"),
+            arrayListOf("REVIEW", "PARTIAL", "notes.txt"),
+            arrayListOf("not-kept"),
+            "not-copied",
+        ).forEach { saved ->
+            store.map.clear(); store.map.putAll(good)
+            store.map["report.archive"] = saved
+            assertEquals(saved.toString(), ScreenState.Ready, controller().state)
+        }
+        store.map.clear(); store.map.putAll(good)
+        store.map["report.coverage"] = "INCOMPLETE"
+        store.map["report.reason"] = "CANCELLED"
+        assertEquals("a scan without a verdict checked nothing inside", ScreenState.Ready, controller().state)
+        store.map.clear(); store.map.putAll(good)
+        assertEquals(ScreenState.Done(clean, null, ArchiveCheck.NotKept(Verdict.REVIEW, Coverage.PARTIAL)), controller().state)
+    }
+
     private companion object {
         const val APK_PACKAGE = "org.example.harmless"
         val APK_SIGNER = "e".repeat(64)
+        const val MEMBER_NAME = "invoice-harmless.txt"
+        val MEMBER_DIGEST = "7".repeat(64)
     }
 }
 

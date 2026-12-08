@@ -12,15 +12,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.SavedStateHandle
-import com.zfkirke0109.threatscanner.data.StoreLookup
+import com.zfkirke0109.threatscanner.data.PinnedLookup
 import com.zfkirke0109.threatscanner.engine.DigestScanner
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.rules.RuleSet
 import com.zfkirke0109.threatscanner.packages.ApkIdentityInspector
 import com.zfkirke0109.threatscanner.packages.ApkStaging
+import com.zfkirke0109.threatscanner.packages.ArchiveFiles
 import com.zfkirke0109.threatscanner.packages.DocumentResult
 import com.zfkirke0109.threatscanner.packages.PickedFile
+import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.concurrent.Executor
@@ -54,12 +56,14 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
             return
         }
         val scanner = app as ThreatScannerApp
-        val documents = DocumentReader(app.contentResolver, closer, StoreLookup { scanner.evidence.store() }, { scanner.rules }) {
-            scanner.staging
-        }
-        // The signature check must end before the controller's timeout, which would discard the scan's verdict too.
+        // Issue 11.1: the file and every file inside it are checked against one generation, pinned for this scan only.
+        val lookup = PinnedLookup { scanner.evidence.store() }
+        val documents = DocumentReader(app.contentResolver, closer, lookup, { scanner.rules }) { scanner.staging }
+        // The signature check and the listing of the files inside must end before the controller's timeout, which
+        // would discard the scan's verdict too.
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS - SIGNATURE_MARGIN_MS)
-        controller.start { job -> documents.read(uri, job, DigestScanner.MAX_BYTES, deadline) }
+        val started = controller.start { job -> lookup.use { documents.read(uri, job, DigestScanner.MAX_BYTES, deadline) } }
+        if (!started) lookup.close()
     }
 
     fun cancel() = controller.cancel()
@@ -73,7 +77,10 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
 
     companion object {
         const val TIMEOUT_MS = 120_000L
-        /** The time between the end of a picked APK's signature check, at the latest, and the scan's timeout. */
+        /**
+         * The time between the end of a picked APK's signature check or of the listing of a picked ZIP's files, at the
+         * latest, and the scan's timeout.
+         */
         const val SIGNATURE_MARGIN_MS = 10_000L
     }
 }
@@ -82,7 +89,8 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
  * Reads one SAF document through the engine, against the database and the project's [rules]. Cancellation cancels the
  * provider call and closes the stream on a separate thread so a blocked read returns promptly. A document that starts
  * like an APK is copied into [staging] as it is read, and its signature is checked on that copy, as Android on this
- * phone would check it, by [deadline] (a [System.nanoTime] value) at the latest.
+ * phone would check it, by [deadline] (a [System.nanoTime] value) at the latest. Issue 11.1: the files inside it are
+ * listed from the same copy, by [deadline] too, and checked with the same [lookup].
  */
 class DocumentReader(
     private val resolver: ContentResolver,
@@ -107,7 +115,10 @@ class DocumentReader(
                 if (job.isCancelled) runCatching { stream.getAndSet(null)?.close() }
             }
         }
-        return PickedFile.check(opener, lookup, rules, { job.isCancelled }, maxBytes, staging()) { file, cancelled ->
+        val list = { file: File, cancelled: () -> Boolean ->
+            ArchiveFiles.list(file, cancelled, PickedFile.archiveBudget(deadline, System.nanoTime()))
+        }
+        return PickedFile.check(opener, lookup, rules, { job.isCancelled }, maxBytes, staging(), list) { file, cancelled ->
             ApkIdentityInspector(Build.VERSION.SDK_INT, PickedFile.budget(deadline, System.nanoTime())).inspect(file, cancelled)
         }
     }

@@ -1,10 +1,14 @@
 package com.zfkirke0109.threatscanner.packages
 
 import com.zfkirke0109.threatscanner.engine.DigestScanner
+import com.zfkirke0109.threatscanner.engine.archive.ArchiveEvent
+import com.zfkirke0109.threatscanner.engine.archive.ArchiveListing
+import com.zfkirke0109.threatscanner.engine.archive.ArchiveReader
 import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
 import com.zfkirke0109.threatscanner.engine.identity.SignerSet
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
+import com.zfkirke0109.threatscanner.engine.report.ArchiveReport
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.Verdict
@@ -15,12 +19,15 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.EnumSet
 import java.util.concurrent.TimeUnit
+import java.util.function.LongSupplier
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -52,7 +59,9 @@ class PickedFileTest {
     private fun verified(vararg keys: TestApks.Key) =
         ApkCheck.Inspected(ApkInspection.Checked(SignerIdentity.verified(set(*keys), emptyList()), PACKAGE, 1))
 
-    private fun sha256(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+    private fun sha256(file: File) = sha256(file.readBytes())
+
+    private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun leftovers(): List<String> = stagingDir.list().orEmpty().toList()
 
@@ -62,8 +71,32 @@ class PickedFileTest {
         cancelled: () -> Boolean = { false },
         maxBytes: Long = DigestScanner.MAX_BYTES,
         rules: () -> RuleSet = { noRules },
+        lookup: DocumentScan.Lookup = this.lookup,
+        list: (File, () -> Boolean) -> ArchiveListing = ::listWhole,
         inspect: (File, () -> Boolean) -> ApkInspection = inspector::inspect,
-    ): DocumentResult = PickedFile.check(DocumentScan.Opener { file.inputStream() }, lookup, rules, cancelled, maxBytes, staging, inspect)
+    ): DocumentResult = PickedFile.check(DocumentScan.Opener { file.inputStream() }, lookup, rules, cancelled, maxBytes, staging, list, inspect)
+
+    /** Lists a private copy with the reader's own time limit. */
+    private fun listWhole(file: File, cancelled: () -> Boolean) = ArchiveFiles.list(file, cancelled, ArchiveReader.Limits.DEFAULT.nanos)
+
+    private val noListing: (File, () -> Boolean) -> ArchiveListing = { _, _ -> error("listed a file that has no archive check") }
+
+    /** A ZIP of harmless text files, written by Java's own ZIP writer. */
+    private fun zip(name: String, vararg members: Pair<String, String>): File {
+        val zip = File(folder.root, name)
+        ZipOutputStream(zip.outputStream()).use { out ->
+            for ((path, text) in members) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(text.toByteArray())
+                out.closeEntry()
+            }
+        }
+        return zip
+    }
+
+    private fun listed(result: DocumentResult): ArchiveReport = (result.archive as ArchiveCheck.Listed).report
+
+    private fun names(report: ArchiveReport) = report.members.map { it.listed.path.joinToString("/") }
 
     /** Issue 10.4: the project's rule set is checked too, and the report names the revision it was checked against. */
     @Test fun aRuleThatMatchesThePickedFileIsEvidence() {
@@ -85,10 +118,11 @@ class PickedFileTest {
         val apk = signed("good.apk", A)
         var opened = false
         val result = PickedFile.check(DocumentScan.Opener { opened = true; apk.inputStream() }, lookup,
-            { throw RuleFormatException("synthetic: refused") }, { false }, DigestScanner.MAX_BYTES, staging, inspector::inspect)
+            { throw RuleFormatException("synthetic: refused") }, { false }, DigestScanner.MAX_BYTES, staging, noListing, inspector::inspect)
         assertEquals(Coverage.INCOMPLETE, result.report.coverage)
         assertEquals(Reason.DATABASE_UNAVAILABLE, result.report.reason)
         assertNull(result.apk)
+        assertNull(result.archive)
         assertFalse("the file is not read without the rules to check it against", opened)
         assertEquals(emptyList<String>(), leftovers())
     }
@@ -181,54 +215,163 @@ class PickedFileTest {
 
     @Test fun aFileThatIsNotAnApkHasNoSignatureCheck() {
         val text = File(folder.root, "notes.txt").apply { writeText("Harmless text, not an app.\n") }
-        val result = check(text) { _, _ -> error("a text file was inspected") }
+        val result = check(text, list = noListing) { _, _ -> error("a text file was inspected") }
         assertEquals(Verdict.NO_KNOWN_MATCH, result.report.verdict)
         assertNull(result.apk)
+        assertNull("a file that does not start like a ZIP is not listed", result.archive)
     }
 
     @Test fun aZipThatIsNotAnAppHasNoSignatureCheck() {
-        val zip = File(folder.root, "photos.zip")
-        ZipOutputStream(zip.outputStream()).use { out ->
-            out.putNextEntry(ZipEntry("notes.txt"))
-            out.write("Harmless text, not an app.\n".toByteArray())
-            out.closeEntry()
-        }
+        val zip = zip("photos.zip", "notes.txt" to "Harmless text, not an app.\n")
         val result = check(zip)
         assertEquals(Coverage.COMPLETE, result.report.coverage)
         assertNull(result.apk)
+        assertEquals("its files are still checked", listOf("notes.txt"), names(listed(result)))
         assertEquals(emptyList<String>(), leftovers())
+    }
+
+    /**
+     * Issue 11.1: each file inside a picked ZIP is decided as a picked file would be: against the same database and the
+     * same rules, at the same time. The ZIP's own result speaks for the whole file only.
+     */
+    @Test fun theFilesInsideAZipAreDecidedAsFiles() {
+        val flagged = "Harmless text that a synthetic rule names.\n"
+        val zip = zip("bundle.zip", "notes.txt" to "Harmless text, not an app.\n", "docs/self-test.txt" to MARKER, "flagged.txt" to flagged)
+        val rules = RuleSet.parse(("""{"format":"ats-rules-v1","revision":7,"rules":[{"id":"lab-11","version":1,""" +
+            """"kind":"exact-hash","category":"malware","explanation":"A synthetic rule.","source":"lab","group":"lab",""" +
+            """"match":{"sha256":"${sha256(flagged.toByteArray())}"}}]}""").toByteArray())
+        val asked = mutableListOf<String>()
+        val counting = DocumentScan.Lookup { asked += it; DocumentScan.LookupResult(false, db) }
+        val result = check(zip, rules = { rules }, lookup = counting)
+        assertEquals("the ZIP's own hash matches nothing", Verdict.NO_KNOWN_MATCH, result.report.verdict)
+        assertNull(result.apk)
+        val archive = listed(result)
+        assertEquals(listOf("notes.txt", "docs/self-test.txt", "flagged.txt"), names(archive))
+        assertEquals(listOf(Verdict.NO_KNOWN_MATCH, Verdict.SELF_TEST, Verdict.REVIEW), archive.members.map { it.report!!.verdict })
+        assertEquals("each against the same rules", listOf(7L, 7L, 7L), archive.members.map { it.report!!.rules })
+        assertEquals("lab-11:v1", archive.members[2].report!!.evidence.single().evidenceId)
+        assertEquals(Verdict.REVIEW, archive.verdict)
+        assertEquals(Coverage.COMPLETE, archive.coverage)
+        assertEquals(db, archive.database)
+        assertEquals("the ZIP, then each file inside", listOf(sha256(zip)) + archive.members.map { it.listed.sha256 }, asked)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    /** An APK is a ZIP too: its files are checked beside its signature, and its signing block is accounted for. */
+    @Test fun theFilesInsideAnApkAreCheckedToo() {
+        val result = check(signed("good.apk", A))
+        assertEquals(verified(A), result.apk)
+        val archive = listed(result)
+        assertTrue(names(archive).toString(), "AndroidManifest.xml" in names(archive))
+        assertEquals(names(archive).toString() + archive.events, Coverage.COMPLETE, archive.coverage)
+        assertEquals(Verdict.NO_KNOWN_MATCH, archive.verdict)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test fun theFilesInsideAreListedFromTheBytesThatWereHashed() {
+        val zip = zip("bundle.zip", "a.txt" to "Harmless text a.\n")
+        var listedFile: File? = null
+        var listedDigest: String? = null
+        val result = check(zip, list = { file, cancelled ->
+            listedFile = file
+            listedDigest = sha256(file)
+            // Another app rewrites the picked file between the hash and the listing.
+            zip("bundle.zip", "b.txt" to "Harmless text b, written after the hash.\n")
+            listWhole(file, cancelled)
+        })
+        assertEquals("the listing read the bytes the digest describes", result.report.sha256, listedDigest)
+        assertEquals("a private copy, not the picked file", stagingDir.canonicalFile, listedFile!!.canonicalFile.parentFile)
+        assertEquals(listOf("a.txt"), names(listed(result)))
+        assertEquals("no copy outlives its check", emptyList<String>(), leftovers())
+    }
+
+    /** A lookup that answers from a newer generation after the ZIP's own lookup is refused, never mixed into one result. */
+    @Test fun theFilesInsideAreCheckedAgainstTheZipsOwnGeneration() {
+        val newer = DatabaseIdentity("echap", "0123456789abcdef0123456789abcdef01234567", "2026-11-30T12:00:00Z", 3229, 2)
+        var calls = 0
+        val drifting = DocumentScan.Lookup { DocumentScan.LookupResult(false, if (++calls == 1) db else newer) }
+        val zip = zip("bundle.zip", "a.txt" to "Harmless text a.\n")
+        assertThrows(IllegalStateException::class.java) { check(zip, lookup = drifting) }
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test fun cancellationReachesTheArchiveCheck() {
+        val zip = zip("bundle.zip", "a.txt" to "Harmless text a.\n", "b.txt" to "Harmless text b.\n")
+        var cancelled = false
+        val early = check(zip, cancelled = { cancelled }, list = { file, isCancelled ->
+            cancelled = true
+            listWhole(file, isCancelled)
+        })
+        assertEquals(EnumSet.of(ArchiveEvent.CANCELLED), listed(early).events)
+        assertEquals(Coverage.INCOMPLETE, listed(early).coverage)
+        assertEquals(Verdict.NONE, listed(early).verdict)
+
+        cancelled = false
+        val late = check(zip, cancelled = { cancelled }, list = { file, _ -> listWhole(file) { false }.also { cancelled = true } })
+        assertEquals("listed, then cancelled before any lookup", listOf(Reason.CANCELLED, Reason.CANCELLED),
+            listed(late).members.map { it.report!!.reason })
+        assertEquals(Verdict.NONE, listed(late).verdict)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test fun theArchiveCheckEndsBeforeTheScanTimesOut() {
+        val second = TimeUnit.SECONDS.toNanos(1)
+        assertEquals(ArchiveReader.Limits.DEFAULT.nanos, PickedFile.archiveBudget(deadline = 100 * second, now = 0))
+        assertEquals(5 * second, PickedFile.archiveBudget(deadline = 105 * second, now = 100 * second))
+        assertTrue("past the deadline, no time is left", PickedFile.archiveBudget(deadline = 100 * second, now = 101 * second) <= 0)
+        val zip = zip("bundle.zip", "a.txt" to "Harmless text a.\n")
+        val timedOut = ArchiveListing(emptyList(), EnumSet.of(ArchiveEvent.TIMED_OUT), 0)
+        assertEquals(timedOut, ArchiveFiles.list(zip, { false }, 0))
+        assertEquals(timedOut, ArchiveFiles.list(zip, { false }, -second))
+        assertEquals(listOf(listOf("a.txt")), ArchiveFiles.list(zip, { false }, second).members.map { it.path })
+        // Time left is the listing's own limit: a clock that has passed it stops the listing before it reads anything.
+        var now = 0L
+        val ticking = LongSupplier { now.also { now += 2 * second } }
+        assertEquals(timedOut, ArchiveFiles.list(zip, { false }, second, ticking))
+    }
+
+    @Test fun aCopyThatCannotBeOpenedIsAReadError() {
+        assertEquals(ArchiveListing(emptyList(), EnumSet.of(ArchiveEvent.READ_ERROR), 0),
+            ArchiveFiles.list(File(folder.root, "gone.zip"), { false }, TimeUnit.SECONDS.toNanos(1)))
     }
 
     @Test fun anIncompleteReadHasNoSignatureCheck() {
         val apk = signed("good.apk", A)
         val failing = DocumentScan.Opener { FailingAfter(apk.readBytes(), 8_192) }
-        val broken = PickedFile.check(failing, lookup, { noRules }, { false }, DigestScanner.MAX_BYTES, staging) { _, _ -> error("inspected part of a file") }
+        val broken = PickedFile.check(failing, lookup, { noRules }, { false }, DigestScanner.MAX_BYTES, staging, noListing) { _, _ ->
+            error("inspected part of a file")
+        }
         assertEquals(Reason.READ_ERROR, broken.report.reason)
         assertNull(broken.apk)
+        assertNull(broken.archive)
         assertEquals(emptyList<String>(), leftovers())
 
-        val oversize = check(apk, maxBytes = 1_024) { _, _ -> error("inspected an oversize file") }
+        val oversize = check(apk, maxBytes = 1_024, list = noListing) { _, _ -> error("inspected an oversize file") }
         assertEquals(Reason.OVERSIZE, oversize.report.reason)
         assertNull(oversize.apk)
+        assertNull(oversize.archive)
         assertEquals(emptyList<String>(), leftovers())
     }
 
     @Test fun aScanWithoutAVerdictHasNoSignatureCheck() {
         val closed = DocumentScan.Lookup { throw IOException("synthetic: database closed") }
         val result = PickedFile.check(DocumentScan.Opener { signed("good.apk", A).inputStream() }, closed, { noRules }, { false },
-            DigestScanner.MAX_BYTES, staging) { _, _ -> error("inspected without a verdict") }
+            DigestScanner.MAX_BYTES, staging, noListing) { _, _ -> error("inspected without a verdict") }
         assertEquals(Reason.DATABASE_UNAVAILABLE, result.report.reason)
         assertNull(result.apk)
+        assertNull(result.archive)
         assertEquals(emptyList<String>(), leftovers())
     }
 
     @Test fun withoutRoomAnApkIsNotCheckedAndSaysSo() {
         val full = ApkStaging(stagingDir, usableSpace = { 0 })
-        val result = check(signed("good.apk", A), staging = full) { _, _ -> error("inspected without a copy") }
+        val result = check(signed("good.apk", A), staging = full, list = noListing) { _, _ -> error("inspected without a copy") }
         assertEquals(Verdict.NO_KNOWN_MATCH, result.report.verdict)
         assertEquals(ApkCheck.NotCopied, result.apk)
+        assertEquals("nor are the files inside", ArchiveCheck.NotCopied, result.archive)
         val text = File(folder.root, "notes.txt").apply { writeText("Harmless text.\n") }
         assertNull("only an APK needs a copy", check(text, staging = full).apk)
+        assertNull("only a ZIP is listed", check(text, staging = full).archive)
     }
 
     @Test fun cancellationReachesTheSignatureCheck() {
@@ -276,6 +419,8 @@ class PickedFileTest {
 
     companion object {
         private const val ANDROID_17 = 37
+        /** The project's harmless self-test marker, the text of `fixtures/self-test.txt`. */
+        private const val MARKER = "Android Threat Scanner benign self-test v1\n"
         private val A = TestApks.key("Harmless test key A")
     }
 }

@@ -5,14 +5,18 @@ import com.zfkirke0109.threatscanner.engine.policy.Category
 import com.zfkirke0109.threatscanner.engine.policy.Decision
 import com.zfkirke0109.threatscanner.engine.policy.Kind
 import com.zfkirke0109.threatscanner.engine.policy.Review
+import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Evidence
 import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
+import com.zfkirke0109.threatscanner.packages.ApkCheck
+import com.zfkirke0109.threatscanner.packages.ArchiveCheck
 import java.util.EnumSet
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -229,5 +233,75 @@ class ReportTextTest {
         assertEquals(categories.toString(), Category.values().size, categories.toSet().size)
         val strengths = Kind.values().map { context.getString(ReportText.strengthText(it)) }
         assertEquals(strengths.toString(), Kind.values().size, strengths.toSet().size)
+    }
+
+    private fun done(report: ScanReport, archive: ArchiveCheck, apk: ApkCheck? = null) =
+        ReportText.render(context, ScreenState.Done(report, apk, archive))
+
+    private val clean get() = report(Verdict.NO_KNOWN_MATCH, emptyList())
+
+    private val noMatch = "No known match in this database. The whole-file hash was checked. Other threats may be present."
+
+    /** Issue 11.1: what was found inside an archive leads the result when the archive's own hash found less. */
+    @Test
+    fun aFindingInsideAnArchiveLeadsTheResult() {
+        mapOf(
+            Verdict.HIGH_CONFIDENCE to "A file inside this archive has a high-confidence finding.",
+            Verdict.REVIEW to "A file inside this archive needs review.",
+            Verdict.SELF_TEST to "A file inside this archive is the harmless project self-test marker.",
+        ).forEach { (verdict, lead) ->
+            val text = done(clean, ArchiveCheck.NotKept(verdict, Coverage.COMPLETE))
+            assertEquals(lead, text.substringBefore("\n\n"))
+            assertTrue(text, text.contains("\n\n$noMatch\n\n"))
+        }
+    }
+
+    /** "No known match" is never said alone about an archive whose contents were not all checked. */
+    @Test
+    fun noKnownMatchIsNeverSaidAloneWhenTheContentsWereNotCheckedCompletely() {
+        listOf(ArchiveCheck.NotKept(Verdict.NONE, Coverage.PARTIAL), ArchiveCheck.NotKept(Verdict.NONE, Coverage.INCOMPLETE)).forEach { check ->
+            assertEquals(check.toString(), "The contents of this archive were not checked completely.", done(clean, check).substringBefore("\n\n"))
+        }
+        assertEquals(
+            "A file inside this archive needs review. The contents of this archive were not checked completely.",
+            done(clean, ArchiveCheck.NotKept(Verdict.REVIEW, Coverage.PARTIAL)).substringBefore("\n\n"),
+        )
+        assertEquals(
+            "The contents of this archive were not checked: there was not enough free storage for the private copy the check reads.",
+            done(clean, ArchiveCheck.NotCopied, ApkCheck.NotCopied).substringBefore("\n\n"),
+        )
+        val marker = report(Verdict.SELF_TEST, listOf(DocumentScan.SELF_TEST_EVIDENCE))
+        assertEquals("the marker is no threat either", "The contents of this archive were not checked completely.",
+            done(marker, ArchiveCheck.NotKept(Verdict.NONE, Coverage.PARTIAL)).substringBefore("\n\n"))
+    }
+
+    /** The file's own finding keeps the lead unless the archive found something more serious. */
+    @Test
+    fun aFileFindingAtLeastAsSeriousKeepsTheLead() {
+        val high = report(Verdict.HIGH_CONFIDENCE, listOf(sms))
+        assertTrue(done(high, ArchiveCheck.NotKept(Verdict.REVIEW, Coverage.PARTIAL)).startsWith("High-confidence finding."))
+        val review = report(Verdict.REVIEW, listOf(evidence("malware")))
+        assertTrue(done(review, ArchiveCheck.NotKept(Verdict.NONE, Coverage.PARTIAL)).startsWith("Review this file."))
+        assertTrue(done(review, ArchiveCheck.NotKept(Verdict.REVIEW, Coverage.COMPLETE)).startsWith("Review this file."))
+        assertTrue(done(review, ArchiveCheck.NotCopied).startsWith("Review this file."))
+        assertEquals("A file inside this archive has a high-confidence finding.",
+            done(review, ArchiveCheck.NotKept(Verdict.HIGH_CONFIDENCE, Coverage.COMPLETE)).substringBefore("\n\n"))
+    }
+
+    @Test
+    fun aCompleteCheckWithNoMatchInsideAddsNoLeadAndItsSectionComesLast() {
+        val text = done(clean, ArchiveCheck.NotKept(Verdict.NO_KNOWN_MATCH, Coverage.COMPLETE), ApkCheck.NotKept)
+        assertEquals(noMatch, text.substringBefore("\n\n"))
+        assertTrue(text, text.indexOf("\n\nApp signature\n") in 0 until text.indexOf("\n\nFiles inside this archive\n"))
+        assertTrue(text, text.endsWith("\n\nFiles inside this archive\nWhat was found inside was not kept. Choose the file again to see it."))
+    }
+
+    /** A scan without a verdict checked nothing inside; its reason stands alone. */
+    @Test
+    fun anIncompleteScanSaysOnlyWhy() {
+        assertEquals(
+            ReportText.render(context, ScanReport.incomplete(Reason.CANCELLED, 0, null)),
+            ReportText.render(context, ScreenState.Done(ScanReport.incomplete(Reason.CANCELLED, 0, null))),
+        )
     }
 }

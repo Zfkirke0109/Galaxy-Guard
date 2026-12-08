@@ -79,6 +79,69 @@
     <string name="apk_not_finished">Not checked. The check did not finish.</string>
     <string name="apk_not_copied">Not checked. There was not enough free storage for the private copy the check reads.</string>
     <string name="apk_not_kept">The result of this check was not kept. Choose the file again to see it.</string>
+    <!-- Issue 11.1: the files inside a picked ZIP or APK. Names and evidence are data from the file, inserted as plain
+         text with their control, formatting and invisible characters shown as code points. Sizes and counts are the
+         reader's own limits. -->
+    <string name="archive_heading">Files inside this archive</string>
+    <string name="archive_lead_high">A file inside this archive has a high-confidence finding.</string>
+    <string name="archive_lead_review">A file inside this archive needs review.</string>
+    <string name="archive_lead_marker">A file inside this archive is the harmless project self-test marker.</string>
+    <string name="archive_lead_partial">The contents of this archive were not checked completely.</string>
+    <string name="archive_lead_not_copied">The contents of this archive were not checked: there was not enough free storage for the private copy the check reads.</string>
+    <string name="archive_not_copied">Not checked. There was not enough free storage for the private copy the check reads.</string>
+    <string name="archive_not_kept">What was found inside was not kept. Choose the file again to see it.</string>
+    <string name="archive_empty">This archive has no files inside.</string>
+    <plurals name="archive_checked_all">
+        <item quantity="one">The file inside was checked.</item>
+        <item quantity="other">All %1$d files inside were checked.</item>
+    </plurals>
+    <plurals name="archive_checked_some">
+        <item quantity="one">%1$d of %2$d file inside was checked.</item>
+        <item quantity="other">%1$d of %2$d files inside were checked.</item>
+    </plurals>
+    <string name="archive_no_match">No known match in this database.</string>
+    <string name="archive_findings">Findings inside</string>
+    <string name="archive_digest">SHA-256 %1$s</string>
+    <plurals name="archive_more_findings">
+        <item quantity="one">and %1$d more finding</item>
+        <item quantity="other">and %1$d more findings</item>
+    </plurals>
+    <string name="archive_not_checked">Not checked</string>
+    <string name="archive_ambiguous">Other apps may read these differently</string>
+    <!-- A group of files inside: why, then how many, before the names. -->
+    <string name="archive_group">%1$s (%2$d):</string>
+    <plurals name="archive_more_names">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <string name="archive_gap_encrypted">Encrypted, which this check never decrypts</string>
+    <string name="archive_gap_method">Compressed in a way this check does not read</string>
+    <string name="archive_gap_zip64">Stored in the ZIP64 format, which this check does not read</string>
+    <string name="archive_gap_symlink">Links to other files, which this check never follows</string>
+    <string name="archive_gap_special">Devices, pipes or sockets rather than files</string>
+    <string name="archive_gap_oversize">Larger than one check reads, %1$d MiB each</string>
+    <string name="archive_gap_ratio">Expand more than %1$d-fold from their stored size, past what one check allows</string>
+    <string name="archive_gap_total">Past the %1$d MiB that one check reads in all</string>
+    <string name="archive_gap_timed_out">Not reached before the check\'s time limit</string>
+    <string name="archive_gap_stopped">Not checked: the check was stopped</string>
+    <string name="archive_gap_damaged">Damaged, or not where the archive\'s list of files says</string>
+    <string name="archive_gap_read_error">Not read: the private copy could not be read</string>
+    <string name="archive_gap_lookup">Read, but the database could not be checked</string>
+    <string name="archive_gap_too_deep">Archives nested too deep: the files inside them were not checked</string>
+    <string name="archive_gap_contents">Archives inside whose own list of files is not whole</string>
+    <string name="archive_same_name">Another file in the archive has the same name</string>
+    <string name="archive_ambiguous_name">Names that other apps may read differently</string>
+    <string name="archive_header_mismatch">Described differently in two places in the archive</string>
+    <string name="archive_crc_mismatch">Contents that do not match the archive\'s checksum</string>
+    <string name="archive_note_not_readable">The archive\'s list of files could not be read, so nothing inside was checked. It may be damaged, cut short, split into parts or built so that apps disagree about it.</string>
+    <string name="archive_note_member_limit">It lists more files than one check reads (%1$s). The rest were not checked.</string>
+    <string name="archive_note_unreferenced">It holds data that its list of files does not account for, where other apps could find more files.</string>
+    <string name="archive_note_overlapping">Some of its files share data, which ordinary archives never do.</string>
+    <string name="archive_note_zip64">It is stored in the ZIP64 format, which this check does not read, so nothing inside was checked.</string>
+    <string name="archive_note_timed_out">The check reached its time limit before it read the archive\'s list of files.</string>
+    <string name="archive_note_cancelled">The check was stopped before it read the archive\'s list of files.</string>
+    <string name="archive_note_read_error">The private copy of the archive could not be read.</string>
+    <string name="archive_note_other">Its list of files is not whole, so not every file inside was checked.</string>
     <!-- Installed apps (issue 08). Package and split names are inserted as plain text. -->
     <string name="apps_heading">Installed apps</string>
     <string name="check_apps">Check installed apps</string>

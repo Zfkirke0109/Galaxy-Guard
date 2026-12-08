@@ -18,6 +18,7 @@ import java.util.function.BooleanSupplier
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -88,6 +89,61 @@ class StoreLookupTest {
         val report = scan("ordinary.txt")
         assertEquals(ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, 69, null), report)
     }
+
+    /**
+     * Issue 11.1: a picked file and every file inside it are checked against one generation. The lookup pins the
+     * generation that is active at its first lookup and answers from it until it is closed, whatever is activated
+     * meanwhile; then the pin is released.
+     */
+    @Test
+    fun aPinnedLookupAnswersFromOneGenerationUntilClosed() {
+        val pinned = PinnedLookup { store }
+        assertTrue(pinned.lookup(FIRST_SEED).listed)
+        GenerationImporter(store).import(generation(2, source("alpha", canonical(digest(1)))))
+        val during = pinned.lookup(digest(1))
+        assertFalse("generation 1 does not list it", during.listed)
+        assertEquals(seed, during.database)
+        assertTrue(pinned.lookup(FIRST_SEED).listed)
+        assertTrue("a lookup that is not pinned sees generation 2", lookup.lookup(digest(1)).listed)
+        assertEquals(listOf("1", "2"), generations())
+
+        pinned.close()
+        pinned.close()
+        assertThrows(IllegalStateException::class.java) { pinned.lookup(FIRST_SEED) }
+        GenerationImporter(store).import(generation(3, source("alpha", canonical(digest(2)))))
+        assertEquals("the pin was released, so generation 1 is gone", listOf("3"), generations())
+    }
+
+    @Test
+    fun aPinnedLookupPinsNothingBeforeItsFirstLookup() {
+        val pinned = PinnedLookup { store }
+        GenerationImporter(store).import(generation(2, source("alpha", canonical(digest(1)))))
+        val first = pinned.lookup(digest(1))
+        assertTrue(first.listed)
+        assertEquals(DatabaseIdentity("alpha", "rev-alpha", DATE, 1, 2), first.database)
+        pinned.close()
+
+        val unused = PinnedLookup { throw AssertionError("a closed lookup opened the store") }
+        unused.close()
+        assertThrows(IllegalStateException::class.java) { unused.lookup(FIRST_SEED) }
+    }
+
+    /** A store that cannot be opened fails the lookup, which the engine reports as no verdict, and a later lookup tries again. */
+    @Test
+    fun aPinnedLookupWhoseStoreFailsTriesAgain() {
+        var opened = 0
+        val pinned = PinnedLookup {
+            opened++
+            if (opened == 1) throw IllegalStateException("synthetic: store not open yet") else store
+        }
+        val failed = DocumentScan.run({ "Harmless text.\n".byteInputStream() }, pinned, BooleanSupplier { false }, DigestScanner.MAX_BYTES)
+        assertEquals(Reason.DATABASE_UNAVAILABLE, failed.reason)
+        assertTrue(pinned.lookup(FIRST_SEED).listed)
+        assertEquals(2, opened)
+        pinned.close()
+    }
+
+    private fun generations() = Snapshots.rows(File(tmp.root, "evidence.db"), "SELECT id FROM generation ORDER BY id")
 
     private fun scan(fixture: String): ScanReport {
         val file = File(System.getProperty("user.dir")!!).resolveSibling("fixtures").resolve(fixture)

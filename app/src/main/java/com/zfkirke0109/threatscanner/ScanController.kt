@@ -11,6 +11,7 @@ import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.packages.ApkCheck
+import com.zfkirke0109.threatscanner.packages.ArchiveCheck
 import com.zfkirke0109.threatscanner.packages.DocumentResult
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
@@ -35,7 +36,7 @@ interface UiThread {
 sealed interface ScreenState {
     data object Ready : ScreenState
     data object Busy : ScreenState
-    data class Done(val report: ScanReport, val apk: ApkCheck? = null) : ScreenState
+    data class Done(val report: ScanReport, val apk: ApkCheck? = null, val archive: ArchiveCheck? = null) : ScreenState
 }
 
 /** One read. Cancellation runs registered hooks once, for example to close a blocked provider stream. */
@@ -107,7 +108,7 @@ class ScanController(
     private fun finish(job: ScanJob, result: DocumentResult) {
         if (active !== job || job.isCancelled) return
         clearActive()
-        set(ScreenState.Done(result.report, result.apk))
+        set(ScreenState.Done(result.report, result.apk, result.archive))
     }
 
     private fun stop(job: ScanJob, reason: Reason) {
@@ -146,6 +147,7 @@ object ReportCodec {
     private const val PHASE = "phase"
     private const val P = "report."
     private const val SEP = '\u001f'
+    private const val NOT_COPIED = "not-copied"
 
     fun save(store: StateStore, state: ScreenState) {
         when (state) {
@@ -172,6 +174,14 @@ object ReportCodec {
                 store[P + "flags"] = ArrayList(r.flags.map { it.name })
                 store[P + "rules"] = r.rules
                 store[P + "apk"] = state.apk != null
+                // Issue 11.1: an archive check keeps its verdict and coverage only. Names, digests and evidence from
+                // inside a picked file are not written to saved state.
+                store[P + "archive"] = when (val archive = state.archive) {
+                    null -> null
+                    ArchiveCheck.NotCopied -> arrayListOf(NOT_COPIED)
+                    is ArchiveCheck.Listed -> arrayListOf(archive.report.verdict.name, archive.report.coverage.name)
+                    is ArchiveCheck.NotKept -> arrayListOf(archive.verdict.name, archive.coverage.name)
+                }
                 store[PHASE] = "done"
             }
         }
@@ -181,7 +191,9 @@ object ReportCodec {
         when (store[PHASE]) {
             "busy" -> ScreenState.Busy
             // A restored APK check says only that its result was not kept. Older saved state has no marker.
-            "done" -> ScreenState.Done(decode(store), if (store[P + "apk"] as Boolean? == true) ApkCheck.NotKept else null)
+            "done" -> decode(store).let { report ->
+                ScreenState.Done(report, if (store[P + "apk"] as Boolean? == true) ApkCheck.NotKept else null, archive(store, report))
+            }
             else -> ScreenState.Ready
         }
     } catch (_: RuntimeException) {
@@ -218,6 +230,21 @@ object ReportCodec {
         val flags = (store[P + "flags"] as List<String>?)?.map { Decision.Flag.valueOf(it) }?.toSet() ?: emptySet()
         // State saved before issue 10.4 has no rule set: it was checked against none.
         return ScanReport.complete(verdict, store[P + "sha256"] as String, bytes, db, evidence, flags, store[P + "rules"] as Long?)
+    }
+
+    /**
+     * A saved archive check, read back as strictly as it is written: a verdict and coverage an archive check can have,
+     * after a scan with a verdict, or the marker of one that was not copied. State saved before issue 11.1 has none.
+     */
+    private fun archive(store: StateStore, report: ScanReport): ArchiveCheck? {
+        @Suppress("UNCHECKED_CAST")
+        val saved = store[P + "archive"] as List<String>? ?: return null
+        require(report.coverage != Coverage.INCOMPLETE) { "A scan without a verdict checked nothing inside" }
+        return when (saved.size) {
+            1 -> if (saved[0] == NOT_COPIED) ArchiveCheck.NotCopied else throw IllegalArgumentException("Not a saved archive check")
+            2 -> ArchiveCheck.NotKept(Verdict.valueOf(saved[0]), Coverage.valueOf(saved[1]))
+            else -> throw IllegalArgumentException("Not a saved archive check")
+        }
     }
 
     /** A saved review: all four fields, or none. */

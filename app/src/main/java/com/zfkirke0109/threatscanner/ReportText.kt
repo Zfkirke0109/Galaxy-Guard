@@ -11,26 +11,34 @@ import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.packages.ApkText
+import com.zfkirke0109.threatscanner.packages.ArchiveCheck
+import com.zfkirke0109.threatscanner.packages.ArchiveText
 
 /** Renders engine reports. The engine decides; this object only chooses localized words. */
 object ReportText {
     fun render(context: Context, state: ScreenState): String = when (state) {
         ScreenState.Ready -> context.getString(R.string.ready)
         ScreenState.Busy -> context.getString(R.string.busy)
-        is ScreenState.Done -> render(context, state.report) + (state.apk?.let { "\n\n" + ApkText.render(context, it) } ?: "")
+        is ScreenState.Done -> render(context, state.report, state.archive) +
+            (state.apk?.let { "\n\n" + ApkText.render(context, it) } ?: "") +
+            (state.archive?.let { "\n\n" + ArchiveText.render(context, it) } ?: "")
     }
 
-    fun render(context: Context, report: ScanReport): String {
+    /**
+     * Issue 11.1: when the files inside an archive found more than the archive's own hash, or were not all checked while
+     * it found no threat, that leads the result, so "no known match" is never said alone about such an archive.
+     */
+    fun render(context: Context, report: ScanReport, archive: ArchiveCheck? = null): String {
         if (report.coverage == Coverage.INCOMPLETE) return context.getString(reasonText(report.reason))
-        val paragraphs = mutableListOf(
+        val paragraphs = listOfNotNull(archive?.let { ArchiveText.lead(context, report.verdict, it) }).toMutableList()
+        paragraphs +=
             when (report.verdict) {
                 Verdict.SELF_TEST -> context.getString(R.string.marker)
                 Verdict.REVIEW -> review(context, report)
                 Verdict.HIGH_CONFIDENCE -> highConfidence(context, report)
                 Verdict.NO_KNOWN_MATCH -> context.getString(R.string.no_match)
                 Verdict.NONE -> error("A complete report always has a verdict")
-            },
-        )
+            }
         val evidence = evidenceLines(context, report)
         if (evidence.isNotEmpty()) paragraphs += (listOf(context.getString(R.string.evidence)) + evidence).joinToString("\n")
         val notes = notes(context, report)

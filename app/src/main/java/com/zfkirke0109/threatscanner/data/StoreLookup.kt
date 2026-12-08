@@ -2,6 +2,7 @@ package com.zfkirke0109.threatscanner.data
 
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
+import java.io.Closeable
 
 /**
  * The engine's whole-file lookup over the evidence store. Each lookup pins the active generation, so the
@@ -28,4 +29,35 @@ class ReaderLookup(private val reader: EvidenceReader) : DocumentScan.Lookup {
 
     override fun lookup(sha256: String): DocumentScan.LookupResult =
         DocumentScan.LookupResult(database.source in reader.lookup(sha256), database)
+}
+
+/**
+ * Issue 11.1: the lookups of one check of a picked file and of every file inside it. The first lookup pins the active
+ * generation and every later one answers from it, so all of the check's reports name the same data, whatever is
+ * activated meanwhile. A lookup whose store cannot be opened, or has no active generation, fails and pins nothing,
+ * which the engine reports as no verdict; the next lookup tries again. [close] releases the pin, after which a lookup
+ * is refused.
+ */
+class PinnedLookup(private val store: () -> EvidenceStore) : DocumentScan.Lookup, Closeable {
+    private var reader: EvidenceReader? = null
+    private var pinned: ReaderLookup? = null
+    private var closed = false
+
+    @Synchronized
+    override fun lookup(sha256: String): DocumentScan.LookupResult {
+        check(!closed) { "Lookup closed" }
+        val lookup = pinned ?: store().pin().let { generation ->
+            reader = generation
+            ReaderLookup(generation).also { pinned = it }
+        }
+        return lookup.lookup(sha256)
+    }
+
+    @Synchronized
+    override fun close() {
+        closed = true
+        pinned = null
+        reader?.close()
+        reader = null
+    }
 }
