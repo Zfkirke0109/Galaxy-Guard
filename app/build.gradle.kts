@@ -41,6 +41,10 @@ android {
     androidResources.ignoreAssetsPatterns += listOf("indicators.sqlite", "provenance.json")
     // Instrumented tests read the two harmless project fixtures from the test APK.
     sourceSets["androidTest"].assets.srcDir(rootProject.file("fixtures"))
+    // Issue 13.3: the performance harness, its statistics and its harmless data, checked by the debug build's JVM tests
+    // and run by the instrumented tests. It reads through the debug-only FixtureProvider, so release builds leave it out.
+    sourceSets["testDebug"].kotlin.srcDir("src/sharedTest/java")
+    sourceSets["androidTest"].kotlin.srcDir("src/sharedTest/java")
     // Robolectric JVM tests read the bundled seed through the merged assets and use Android's SQLite.
     testOptions.unitTests.isIncludeAndroidResources = true
     // libtuf_bridge.so is stripped by cargo and checked as built; packaging it unchanged keeps those checks valid.
