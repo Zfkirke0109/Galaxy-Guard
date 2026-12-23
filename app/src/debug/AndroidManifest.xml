@@ -5,5 +5,15 @@
             android:name=".FixtureProvider"
             android:authorities="${applicationId}.fixtures"
             android:exported="false" />
+        <!-- Debug builds only (issue 13.4): a folder tree that a test builds in memory, for the folder scan's instrumented
+             tests. Android requires a documents provider to be exported and to require MANAGE_DOCUMENTS, which only the
+             system's own documents UI holds. It has no DOCUMENTS_PROVIDER intent filter and no roots, so no picker
+             lists it. -->
+        <provider
+            android:name=".FixtureTreeProvider"
+            android:authorities="${applicationId}.fixturetree"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS" />
     </application>
 </manifest>

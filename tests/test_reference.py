@@ -814,18 +814,42 @@ class ProjectTests(unittest.TestCase):
         for source_set, names in requested.items():
             self.assertNotIn("android.permission.QUERY_ALL_PACKAGES", names, source_set)
 
-    def test_fixture_provider_is_debug_only_and_private(self):
-        # Instrumented scan tests read scripted documents through a real ContentResolver.
+    def test_fixture_providers_are_debug_only_and_guarded(self):
+        # Instrumented tests read scripted documents, and a folder tree (issue 13.4), through a real ContentResolver.
+        import re
         ns = "{http://schemas.android.com/apk/res/android}"
-        main = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
-        self.assertNotIn(".FixtureProvider", [p.get(ns + "name") for p in main.findall("application/provider")])
+        for path in sorted((ROOT / "app/src").glob("*/AndroidManifest.xml")):
+            if path.parent.name != "debug":
+                names = [element.get(ns + "name") or "" for element in ET.parse(path).getroot().iter()]
+                self.assertEqual([n for n in names if re.fullmatch(r"(?:.*\.)?Fixture(?:Tree)?Provider", n)], [], path.parent.name)
+        # The debug manifest adds these two providers and nothing else. Each is compared whole and may have no children: an
+        # intent filter, a path permission or a separate read permission would let another app in.
         debug = ET.parse(ROOT / "app/src/debug/AndroidManifest.xml").getroot()
-        providers = debug.findall("application/provider")
-        self.assertEqual([p.get(ns + "name") for p in providers], [".FixtureProvider"])
-        self.assertEqual(providers[0].get(ns + "exported"), "false")
-        self.assertIsNone(providers[0].get(ns + "grantUriPermissions"))
-        self.assertTrue((ROOT / "app/src/debug/java/com/zfkirke0109/threatscanner/FixtureProvider.kt").exists())
-        self.assertFalse((ROOT / "app/src/main/java/com/zfkirke0109/threatscanner/FixtureProvider.kt").exists())
+        self.assertEqual([child.tag for child in debug], ["application"])
+        application = debug.find("application")
+        self.assertEqual(application.attrib, {})
+        self.assertEqual([(child.tag, child.attrib, list(child)) for child in application], [
+            ("provider", {
+                ns + "name": ".FixtureProvider",
+                ns + "authorities": "${applicationId}.fixtures",
+                ns + "exported": "false",
+            }, []),
+            # Android requires a documents provider to be exported and to need MANAGE_DOCUMENTS, which only the system's
+            # own documents UI holds.
+            ("provider", {
+                ns + "name": ".FixtureTreeProvider",
+                ns + "authorities": "${applicationId}.fixturetree",
+                ns + "exported": "true",
+                ns + "grantUriPermissions": "true",
+                ns + "permission": "android.permission.MANAGE_DOCUMENTS",
+            }, []),
+        ])
+        # Their classes are in the debug source set and no other.
+        source = ROOT / "app/src"
+        classes = sorted(p.relative_to(source).as_posix() for p in source.rglob("*.kt")
+                         if re.search(r"\bclass Fixture(?:Tree)?Provider\b", p.read_text(encoding="utf-8")))
+        package = "debug/java/com/zfkirke0109/threatscanner"
+        self.assertEqual(classes, [f"{package}/FixtureProvider.kt", f"{package}/FixtureTreeProvider.kt"])
 
     def test_work_manager_initializes_on_demand(self):
         # The app supplies WorkManager's configuration (its worker factory) itself, so the library's startup

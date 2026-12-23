@@ -12,7 +12,8 @@ import org.robolectric.RuntimeEnvironment
 /**
  * What the app asks for and exposes, read from the merged manifest so that library additions count. The
  * permission list is the allowlist in docs/Execution_Plan.md (section 6): the base channel with updates, plus what
- * [ChannelPermissions] adds for the channel under test. The test runs once per channel.
+ * [ChannelPermissions] adds for the channel under test. The test runs once per channel, on the debug build. The release
+ * build, which exports one component fewer, has no unit tests in this version of the Android Gradle plugin.
  */
 @RunWith(RobolectricTestRunner::class)
 class MergedManifestPermissionsTest {
@@ -39,7 +40,8 @@ class MergedManifestPermissionsTest {
 
     /**
      * Other apps reach nothing but the launcher. Every other exported component requires a permission that only
-     * the system or the shell holds: JobScheduler's binding permission, or DUMP.
+     * the system or the shell holds: JobScheduler's binding permission, DUMP or, in a debug build, MANAGE_DOCUMENTS.
+     * A provider must require the same permission to write as to read.
      */
     @Test
     fun everyExportedComponentIsTheLauncherOrSystemOnly() {
@@ -52,7 +54,8 @@ class MergedManifestPermissionsTest {
             val permission = when (component) {
                 is android.content.pm.ServiceInfo -> component.permission
                 is android.content.pm.ActivityInfo -> component.permission
-                is android.content.pm.ProviderInfo -> component.readPermission
+                is android.content.pm.ProviderInfo -> component.readPermission.takeIf { it == component.writePermission }
+                    ?: "read ${component.readPermission}, write ${component.writePermission}"
                 else -> null
             }
             component.name to permission
@@ -63,6 +66,10 @@ class MergedManifestPermissionsTest {
                 "androidx.work.impl.background.systemjob.SystemJobService" to "android.permission.BIND_JOB_SERVICE",
                 "androidx.work.impl.diagnostics.DiagnosticsReceiver" to "android.permission.DUMP",
                 "androidx.profileinstaller.ProfileInstallReceiver" to "android.permission.DUMP",
+                // Debug builds only: the documents provider of the instrumented folder tests (issue 13.4). Android
+                // requires it to be exported and to require MANAGE_DOCUMENTS, which only the system's own documents UI
+                // holds.
+                "com.zfkirke0109.threatscanner.FixtureTreeProvider" to "android.permission.MANAGE_DOCUMENTS",
             ),
             exported,
         )
