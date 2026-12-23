@@ -132,6 +132,15 @@ class WithdrawalDrillTest(unittest.TestCase):
         self.assertFalse(self.work.exists())
         self.assertIn("mistake", said)
 
+    def test_a_folder_inside_another_repository_is_refused(self):
+        """Git would answer with the other project's commit, and the record would name it."""
+        shutil.rmtree(self.root / ".git")
+        subprocess.run(["git", "init", "-q", str(self.tmp)], check=True)
+        subprocess.run(["git", "-C", str(self.tmp), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                        "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "--allow-empty", "-m", "another project"], check=True)
+        self.stops("no checkout of its own")
+        self.assertFalse((self.tmp / "log.json").exists())
+
     def test_changes_that_are_not_committed_are_recorded(self):
         with (self.root / "publisher/withdrawals.json").open("a") as file:
             file.write("\n")

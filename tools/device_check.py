@@ -334,6 +334,15 @@ def git(repo, *args):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def checkout(repo):
+    """The commit and whether tracked files were changed, each None where git cannot say. In a folder that is no checkout
+    but lies in one, git would answer for the other."""
+    if git(repo, "rev-parse", "--show-prefix"):
+        return {"commit": None, "tree_changed": None}
+    status = git(repo, "status", "--porcelain", "--untracked-files=no")
+    return {"commit": git(repo, "rev-parse", "HEAD"), "tree_changed": None if status is None else bool(status)}
+
+
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -384,7 +393,7 @@ def summary(record, out):
     device = record["device"]
     print(f"Device: {device['model']}, SDK {device['sdk']}, {device['abi']}, "
           f"verified boot {device['verified_boot'] or 'not reported'}, page size {device['page_size']}")
-    print(f"Commit: {record['commit']}" + (" (with uncommitted changes)" if record["tree_changed"] else ""))
+    print(f"Commit: {record['commit'] or 'unknown'}" + (" (with uncommitted changes)" if record["tree_changed"] else ""))
     for apk in record["apks"]:
         print(f"Installed {apk['path']} with install -r: sha256 {apk['sha256']}, {apk['bytes']} bytes")
     for run in record["runs"]:
@@ -430,8 +439,7 @@ def main(argv=None):
         adb = find_adb(options.adb)
         device = Device(adb, pick_device(adb, options.serial))
         record = {"schema": SCHEMA, "tool": "tools/device_check.py", "started": now(),
-                  "commit": git(repo, "rev-parse", "HEAD"),
-                  "tree_changed": bool(git(repo, "status", "--porcelain", "--untracked-files=no")),
+                  **checkout(repo),
                   "channel": None if options.fields_only else options.channel,
                   "suite": None if options.fields_only else options.suite,
                   "budgets": options.budgets, "device": read_fields(device), "apks": [], "runs": []}

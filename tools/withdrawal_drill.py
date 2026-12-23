@@ -108,6 +108,8 @@ def client_half(root, feed):
 
 
 def drill(root, work, sign_feed):
+    if run("git", "-C", root, "rev-parse", "--show-prefix").strip():
+        raise Stop("this folder is no checkout of its own, and the record has to name its commit")
     feed = work / "feed"
     feed.mkdir()
     record = {

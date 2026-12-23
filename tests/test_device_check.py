@@ -7,6 +7,7 @@ call is one of those. The record holds no serial number.
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -204,7 +205,7 @@ class DeviceCheckTest(unittest.TestCase):
                          record["device"])
         head = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         self.assertEqual(head, record["commit"])
-        self.assertFalse(record["tree_changed"])
+        self.assertIs(False, record["tree_changed"])
         self.assertEqual(("base", "all", None, True), (record["channel"], record["suite"], record["budgets"], record["passed"]))
         self.assertEqual([
             {"role": "app", "path": "app/build/outputs/apk/base/debug/app-base-debug.apk",
@@ -372,7 +373,29 @@ class DeviceCheckTest(unittest.TestCase):
                         "commit", "-q", "-m", "synthetic"], check=True)
         tracked.write_text("// changed\n", encoding="utf-8")
         self.assertEqual(0, self.run_tool().returncode)
-        self.assertTrue(self.record()["tree_changed"])
+        self.assertIs(True, self.record()["tree_changed"])
+
+    def test_a_folder_that_is_no_checkout_has_no_commit_and_no_claim_about_changes(self):
+        """The source archive has no .git. Unpacked inside another repository, git would answer for that one."""
+        shutil.rmtree(self.repo / ".git")
+        for place in ("alone", "inside another repository"):
+            if place != "alone":
+                subprocess.run(["git", "init", "-q", str(self.dir)], check=True)
+                subprocess.run(["git", "-C", str(self.dir), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                                "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "--allow-empty", "-m", "another project"], check=True)
+            with self.subTest(place):
+                result = self.run_tool()
+                self.assertEqual(0, result.returncode, result.stderr)
+                record = self.record()
+                self.assertEqual((None, None), (record["commit"], record["tree_changed"]))
+                self.assertIn("Commit: unknown", result.stdout)
+
+    def test_a_checkout_whose_changes_git_cannot_read_is_not_called_unchanged(self):
+        (self.repo / ".git/index").write_bytes(b"no index")
+        self.assertEqual(0, self.run_tool().returncode)
+        record = self.record()
+        self.assertRegex(record["commit"], "^[0-9a-f]{40}$")
+        self.assertIsNone(record["tree_changed"])
 
     def test_a_failed_test_is_recorded_with_its_stack_and_fails_the_run(self):
         self.scenario["suites"] = FAILED

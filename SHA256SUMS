@@ -1,3 +1,5 @@
+# The project's files as they were handed over on 2026-12-04 (commit 3e7bed9). A file that was changed since then does not match its line here.
+# Nor does gradlew.bat in a new checkout, although nobody changed it: git writes it with Windows line ends there.
 14b9aea634afd52b567385f3fba599bf225b8286d17063b33310fa375f963035  .gitattributes
 6136adc56be05a3b8763b1bc8c21365130e68ef000c6c4435ce4d07fc52c9b4b  .github/workflows/android.yml
 2e557866d61da1128a92489ffcba64afee97d4d9e3aeb3b0d69a4152673732f8  .github/workflows/daily-candidate.yml
