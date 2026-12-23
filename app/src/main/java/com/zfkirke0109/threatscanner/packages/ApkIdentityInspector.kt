@@ -71,6 +71,10 @@ class ApkIdentityInspector(
             }.also { guard.check() }
         } catch (_: IOException) {
             ApkInspection.NotChecked(Reason.READ_ERROR)
+        } catch (_: VirtualMachineError) {
+            // Within the limits, a file can still take more stack or memory than there is: apksig reads nested ASN.1 by
+            // recursion, and it keeps every section of a JAR manifest.
+            ApkInspection.NotChecked(Reason.OVERSIZE)
         }
         // A stop wins over whatever apksig made of the read it interrupted.
         return guard.stopped?.let { ApkInspection.NotChecked(it) } ?: outcome

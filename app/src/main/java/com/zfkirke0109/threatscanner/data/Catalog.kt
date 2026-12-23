@@ -47,6 +47,9 @@ class Catalog private constructor(
                 JSONObject(utf8(bytes))
             } catch (_: JSONException) {
                 throw invalid()
+            } catch (_: StackOverflowError) {
+                // JSONObject reads what is nested by recursion. A catalog nests three levels.
+                throw invalid()
             }
             // The format version comes first: a newer catalog is unsupported, whatever else it holds.
             val schema = json.int("schema")

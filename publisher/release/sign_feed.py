@@ -4,7 +4,8 @@ A bundle from build_catalog.py (catalog.json and the record lists it names) beco
 top-level targets role: consistent snapshots, flat target names, a sha256 for every target and no
 delegations, as the app's client requires (docs/Update_Client_Decision.md). Every publication moves the
 targets, snapshot and timestamp versions forward by one, so no timestamp version is ever signed twice.
-Target files are written first, then versioned metadata, then timestamp.json by atomic rename.
+Everything is signed before anything is written, and only by keys that the repository's newest root names, because
+every app refuses the rest. Target files are written first, then versioned metadata, then timestamp.json by atomic rename.
 
 Signing goes through securesystemslib Signers named per role in a keys file, the signing backend boundary:
 
@@ -136,6 +137,7 @@ def _replace(path: Path, data: bytes) -> None:
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as file:
         file.write(data)
         temporary = Path(file.name)
+    os.chmod(temporary, 0o644)  # A temporary file is its owner's alone, and a web server has to read this one.
     os.replace(temporary, path)
 
 
@@ -157,6 +159,7 @@ def init(repo: Path, keyring: Keyring, now: datetime, expires: datetime | None =
 
 @dataclass
 class State:
+    root: Root
     targets: Metadata | None = None
     targets_bytes: bytes | None = None
     snapshot: Metadata | None = None
@@ -164,16 +167,25 @@ class State:
 
 
 def load(repo: Path) -> State:
-    """The repository's current metadata, found through timestamp.json as a client would."""
+    """The repository's newest root, and its current metadata, found through timestamp.json as a client would."""
     metadata = Path(repo) / "metadata"
     if not (metadata / "1.root.json").is_file():
         raise ValueError(f"{repo} has no root; run init first")
+    newest = max(metadata.glob("*.root.json"), key=lambda path: int(path.name.partition(".")[0]))
+    root = Metadata.from_bytes(newest.read_bytes()).signed
     if not (metadata / "timestamp.json").exists():
-        return State()
+        return State(root)
     timestamp = Metadata.from_bytes((metadata / "timestamp.json").read_bytes())
     snapshot = Metadata.from_bytes((metadata / f"{timestamp.signed.snapshot_meta.version}.snapshot.json").read_bytes())
     targets_bytes = (metadata / f"{snapshot.signed.meta['targets.json'].version}.targets.json").read_bytes()
-    return State(Metadata.from_bytes(targets_bytes), targets_bytes, snapshot, timestamp)
+    return State(root, Metadata.from_bytes(targets_bytes), targets_bytes, snapshot, timestamp)
+
+
+def _load_to_sign(repo: Path, now: datetime) -> State:
+    state = load(repo)
+    if state.root.is_expired(utc(now)):
+        raise ValueError(f"The repository's root expired on {state.root.expires:%Y-%m-%d}, and no app accepts what is signed under it")
+    return state
 
 
 def current_catalog(repo: Path, state: State) -> bytes | None:
@@ -210,20 +222,36 @@ def check_bundle(files: dict[str, bytes]) -> int:
     return generation
 
 
-def _freshness(repo: Path, state: State, keyring: Keyring, targets_version: int, targets_bytes: bytes,
-               expires: dict[str, datetime]) -> dict[str, int]:
+def _signed(state: State, keyring: Keyring, role: str, signed: Targets | Snapshot | Timestamp) -> bytes:
+    """One role's metadata file, once the repository's root accepts its signatures as an app would."""
+    metadata = Metadata(signed)
+    data = keyring.sign(role, metadata)
+    try:
+        state.root.verify_delegate(role, metadata.signed_bytes, metadata.signatures)
+    except exceptions.UnsignedMetadataError as error:
+        raise ValueError(f"The repository's root does not accept the {role} keys: {error}") from error
+    return data
+
+
+def _freshness(state: State, keyring: Keyring, targets_version: int, targets_bytes: bytes,
+               expires: dict[str, datetime]) -> tuple[dict[str, bytes], dict[str, int]]:
+    """The snapshot and the timestamp over one version of targets, in the order to write them, and their versions."""
     snapshot_version = (state.snapshot.signed.version if state.snapshot else 0) + 1
     snapshot = Snapshot(version=snapshot_version, expires=expires["snapshot"], meta={"targets.json": MetaFile(
         version=targets_version, length=len(targets_bytes), hashes={"sha256": sha256(targets_bytes)})})
-    snapshot_bytes = keyring.sign("snapshot", Metadata(snapshot))
-    # Versions come from the timestamp chain, so a file at a newer version is an unreferenced leftover of an
-    # interrupted run and no client has seen it.
-    _replace(Path(repo) / "metadata" / f"{snapshot_version}.snapshot.json", snapshot_bytes)
+    snapshot_bytes = _signed(state, keyring, "snapshot", snapshot)
     timestamp_version = (state.timestamp.signed.version if state.timestamp else 0) + 1
     timestamp = Timestamp(version=timestamp_version, expires=expires["timestamp"], snapshot_meta=MetaFile(
         version=snapshot_version, length=len(snapshot_bytes), hashes={"sha256": sha256(snapshot_bytes)}))
-    _replace(Path(repo) / "metadata/timestamp.json", keyring.sign("timestamp", Metadata(timestamp)))
-    return {"snapshot": snapshot_version, "timestamp": timestamp_version}
+    files = {f"{snapshot_version}.snapshot.json": snapshot_bytes, "timestamp.json": _signed(state, keyring, "timestamp", timestamp)}
+    return files, {"snapshot": snapshot_version, "timestamp": timestamp_version}
+
+
+def _write(repo: Path, files: dict[str, bytes]) -> None:
+    """Writes metadata files, in order. Versions come from the timestamp chain, so a file at a newer version is an
+    unreferenced leftover of an interrupted run and no client has seen it."""
+    for name, data in files.items():
+        _replace(Path(repo) / "metadata" / name, data)
 
 
 def _expiries(now: datetime, expires: dict[str, datetime] | None) -> dict[str, datetime]:
@@ -236,35 +264,37 @@ def publish(repo: Path, files: dict[str, bytes], keyring: Keyring, now: datetime
     with other content, unless allow_regression (test fixtures only). Returns the new versions."""
     repo = Path(repo)
     generation = check_bundle(files)
-    state = load(repo)
+    state = _load_to_sign(repo, now)
     current = current_catalog(repo, state)
     if current is not None and not allow_regression:
         published = json.loads(current.decode("utf-8"))["generation"]
         if generation < published or (generation == published and files[CATALOG] != current):
             raise ValueError(f"Generation {generation} cannot replace published generation {published}")
     expiry = _expiries(now, expires)
+    targets_version = (state.targets.signed.version if state.targets else 0) + 1
+    targets = Targets(version=targets_version, expires=expiry["targets"])
+    for name, data in sorted(files.items()):
+        targets.targets[name] = TargetFile.from_data(name, data, ["sha256"])
+    targets_bytes = _signed(state, keyring, "targets", targets)
+    freshness, versions = _freshness(state, keyring, targets_version, targets_bytes, expiry)
     for name, data in sorted(files.items()):
         path = repo / "targets" / f"{sha256(data)}.{name}"
         if not path.exists():
             _replace(path, data)
         elif path.read_bytes() != data:
             raise ValueError(f"{path} holds other bytes")
-    targets_version = (state.targets.signed.version if state.targets else 0) + 1
-    targets = Targets(version=targets_version, expires=expiry["targets"])
-    for name, data in sorted(files.items()):
-        targets.targets[name] = TargetFile.from_data(name, data, ["sha256"])
-    targets_bytes = keyring.sign("targets", Metadata(targets))
-    _replace(repo / "metadata" / f"{targets_version}.targets.json", targets_bytes)
-    return {"targets": targets_version, **_freshness(repo, state, keyring, targets_version, targets_bytes, expiry)}
+    _write(repo, {f"{targets_version}.targets.json": targets_bytes, **freshness})
+    return {"targets": targets_version, **versions}
 
 
 def refresh(repo: Path, keyring: Keyring, now: datetime, *, expires: dict[str, datetime] | None = None) -> dict[str, int]:
     """Re-signs snapshot and timestamp over the current targets: the daily freshness step on unchanged days."""
-    state = load(repo)
+    state = _load_to_sign(repo, now)
     if state.targets is None:
         raise ValueError(f"{repo} has nothing published yet")
-    return _freshness(Path(repo), state, keyring, state.targets.signed.version, state.targets_bytes,
-                      _expiries(now, expires))
+    freshness, versions = _freshness(state, keyring, state.targets.signed.version, state.targets_bytes, _expiries(now, expires))
+    _write(repo, freshness)
+    return versions
 
 
 class DirectoryFetcher(FetcherInterface):

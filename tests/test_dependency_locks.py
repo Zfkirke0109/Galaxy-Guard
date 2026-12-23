@@ -90,6 +90,31 @@ class GradleDependencyTest(unittest.TestCase):
                     if "gradlew" in line:
                         self.assertNotRegex(line, r"\s-[FM]\b")
 
+    def test_a_build_waits_when_a_server_limits_downloads(self):
+        # Maven Central limits how much one address may download, and then answers HTTP 429. Left to itself, Gradle asks 3 times within 3 seconds.
+        settings = dict(line.split("=", 1) for line in read("gradle.properties").splitlines() if line and not line.startswith("#"))
+        tries, first = (int(settings[f"systemProp.org.gradle.internal.repository.{name}"]) for name in ("max.tentatives", "initial.backoff"))
+        self.assertGreaterEqual(sum(first * 2 ** number for number in range(tries - 1)), 5 * 60_000)
+        # Maven Central asks for fewer requests, not more, and not to evade the limit, as a new connection for each try could.
+        self.assertLessEqual(tries, 7)
+        self.assertNotIn("connection", "".join(settings).lower())
+
+    def test_ci_keeps_what_gradle_downloaded_and_nothing_else(self):
+        # Gradle checks the kept files against their digests in every build. Nothing checks what a build made, or an unpacked Gradle.
+        build = read(".github/workflows/android.yml").split("\n  emulator:\n")[0]
+        self.assertEqual(["""\
+          path: |
+            ~/.gradle/caches/modules-2/files-*
+            ~/.gradle/caches/modules-2/metadata-*
+          key: libraries-${{ hashFiles('gradle/**', '**/*.lockfile') }}
+          restore-keys: libraries-
+"""], re.findall(r"(?m)^      - uses: actions/cache@.*\n        with:\n((?:          .*\n)+)", build))
+        self.assertLess(build.index("actions/cache@"), build.index("gradlew"))
+        # A release candidate uses nothing that another run left behind.
+        for path in WORKFLOWS:
+            with self.subTest(path.name):
+                self.assertEqual(path.name == "android.yml", "cache@" in path.read_text("utf-8"))
+
     def test_versions_are_exact_and_repositories_are_the_two_known_ones(self):
         for path in BUILD_FILES:
             with self.subTest(path):

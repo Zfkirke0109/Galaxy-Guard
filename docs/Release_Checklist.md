@@ -9,6 +9,7 @@ For the maintainer. Everything that can be prepared without your keys, accounts 
 | The name of the app and of its publisher | "Galaxy" is a trademark of Samsung. The app is called "Android Threat Scanner" until you decide. |
 | Where to publish: Google Play, another store, or the APK itself | It decides which channel can go where, and who holds the signing key. |
 | The app's signing key, and who has access to it | It cannot be replaced freely later (`docs/Incident_Runbook.md`, section 3). |
+| The app's icon | It has none yet, so Android shows a default one. |
 | The update server, its address, and the keys that sign the updates | `docs/Daily_Updates.md`, section 4. Without them, a release scans with the data that comes with it. |
 | The contacts in `SECURITY.md`, `docs/Privacy_Policy.md` and `docs/Incident_Runbook.md` | People have to reach you. |
 
@@ -29,7 +30,7 @@ A phone treats an app signed with another key as a stranger, so remove the stagi
 
 ## Before each release
 
-1. **Choose the commit.** Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and start `CHANGELOG.md` with that version.
+1. **Choose the commit.** Take the updates of libraries and build tools first, each in a commit of its own. `lintDebug` names most of the newer versions, and `docs/Android_and_Release.md` has the steps, under "Reproduce Android builds". Then raise `versionCode` and `versionName` in `app/build.gradle.kts`, and start `CHANGELOG.md` with that version.
 2. **Name the update path in the commit**, if the release has one: `updateRepository=` with the https address and `updateRoot=` with the path of the first root.json, both in `gradle.properties`. A value given on Gradle's command line would make an APK that the commit does not explain, and the check in step 6 refuses it. Debug builds do not read `gradle.properties` for this, so the tests in step 4 still run without a server.
 3. **Close what is open.** This names every placeholder that is left, and whatever in the documents no longer fits:
 

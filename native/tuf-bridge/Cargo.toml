@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
 publish = false
-description = "JNI bridge from the Android app to the tough TUF client (issue 03 spike)"
+description = "JNI bridge from the Android app to the tough TUF client (issue 03)"
 
 [lib]
 name = "tuf_bridge"

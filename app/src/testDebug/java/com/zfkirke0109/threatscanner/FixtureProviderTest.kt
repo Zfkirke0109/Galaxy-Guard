@@ -5,6 +5,7 @@ import android.content.pm.ProviderInfo
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import com.zfkirke0109.threatscanner.performance.BenignData
 import java.io.FileNotFoundException
 import org.junit.After
@@ -88,6 +89,17 @@ class FixtureProviderTest {
         FixtureProvider.serveFile("data", tmp.newFile("data"), direct = true)
         val uri = FixtureProvider.uri(context, "data")
         assertThrows(OperationCanceledException::class.java) { provider.openFile(uri, "r", CancellationSignal().apply { cancel() }) }
+    }
+
+    /** A scripted document is as long as its script says, whatever is sent. The provider answers about no other. */
+    @Test
+    fun aScriptedDocumentHasTheSizeItsScriptGives() {
+        FixtureProvider.serve("short", FixtureProvider.Script(ByteArray(3), size = 5))
+        FixtureProvider.serve("unknown", FixtureProvider.Script(ByteArray(3)))
+        FixtureProvider.serveFile("file", tmp.newFile("file"), direct = true)
+        fun size(name: String): Long? = context.contentResolver.query(FixtureProvider.uri(context, name), arrayOf(OpenableColumns.SIZE), null, null)
+            ?.use { row -> if (row.moveToFirst()) row.getLong(row.getColumnIndexOrThrow(OpenableColumns.SIZE)) else null }
+        assertEquals(listOf(5L, null, null, null), listOf("short", "unknown", "file", "missing").map(::size))
     }
 
     @Test

@@ -48,6 +48,18 @@ class ApkTextTest {
         )
     }
 
+    /** A crafted APK can prove that it replaced thousands of keys. As in every group, the main screen names the first five. */
+    @Test fun aLongHistoryOfKeysIsCounted() {
+        val past = (1..1_000).map { String.format("%064x", it) }
+        val report = ScanReport.complete(Verdict.NO_KNOWN_MATCH, B, 10, DatabaseIdentity("echap", "0".repeat(40), "2026-10-20T19:19:33Z", 3228, 1), emptyList())
+        val state = ScreenState.Done(report, checked(verified(A, past = past)))
+        val named = { full: Boolean ->
+            ReportText.render(context, state, full).lines().dropWhile { it != "That key replaced these earlier keys, oldest first:" }.drop(1).dropLast(1)
+        }
+        assertEquals(past.take(5) + "and 995 more", named(false))
+        assertEquals(past, named(true))
+    }
+
     @Test fun aRotatedKeyListsTheKeysItReplacedOldestFirst() {
         assertEquals(
             """

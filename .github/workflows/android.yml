@@ -32,6 +32,15 @@ jobs:
       - name: Install the pinned Rust toolchain
         working-directory: native/tuf-bridge
         run: rustup toolchain install
+      # Maven Central limits how much one address may download, and asks CI to keep its libraries. Gradle checks each file
+      # against gradle/verification-metadata.xml in every build, kept or not. Nothing that a build made is kept.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-*
+            ~/.gradle/caches/modules-2/metadata-*
+          key: libraries-${{ hashFiles('gradle/**', '**/*.lockfile') }}
+          restore-keys: libraries-
       # The app's Robolectric tests run on JDK 21 (Android 17's platform jar is Java 21 bytecode); the build stays on 17.
       - run: bash gradlew --no-daemon :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
       # Issue 14.6: publish a wrong record, withdraw it, and see the app say so and refuse to go back.

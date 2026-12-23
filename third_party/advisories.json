@@ -4,7 +4,7 @@
     {
       "id": "GHSA-r937-wjx7-w2jp",
       "package": "Maven:org.jetbrains.kotlin:kotlin-gradle-plugin",
-      "reason": "Someone who can write to a Kotlin build cache can run code in the build. Nothing here uses a shared or remote cache. The Android Gradle plugin brings this version; an update of the plugin may bring a fixed one.",
+      "reason": "Someone who can write to a Kotlin build cache can run code in the build. Nothing here uses a shared or remote build cache: CI keeps only what Gradle downloaded. The Android Gradle plugin brings this version; an update of the plugin may bring a fixed one.",
       "expires": "2027-06-30"
     },
     {

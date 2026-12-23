@@ -57,7 +57,7 @@ The build makes two channels of the app. The base channel, the default, checks o
 | Details of each result, and a false-positive report that leaves the phone only if the user shares it. The licenses of the software in the app, and a draft privacy policy | An address for those reports, and the maintainer's name and contacts in the policy |
 | Attributed, pinned SQLite seed and normalized hash list, metadata-only candidate builder and read-only daily GitHub workflow | Protected publisher with production TUF keys and a production update host |
 | TUF-verified updates (tough), atomic activation, daily and manual checks with a status section, and withdrawal of wrong records, tested against a local signed feed | Updates from a server that people can reach |
-| Locked and verified dependencies, a list of what ships with its licenses, a bill of materials, a rehearsal of a release in two isolated builds, and a scan for known vulnerabilities | A release signed with the maintainer's key |
+| Locked and verified dependencies, a list of what ships with its licenses, a bill of materials, a rehearsal of a release in two separate builds, and a scan for known vulnerabilities | A release signed with the maintainer's key |
 | Host scanner, test corpus of harmless text, portable digest tests, metric calculator and evaluation tooling. Accessibility checks, a performance harness and device tests, which have run on emulators | Blinded evaluation, device results on the S26 and measured Android release claims |
 
 The target data in `seed/` retains CC BY 4.0. The project code is licensed under Apache-2.0. See [attribution](NOTICE), [data provenance](seed/provenance.json), [code license](LICENSE) and [data license](licenses/CC-BY-4.0.txt).

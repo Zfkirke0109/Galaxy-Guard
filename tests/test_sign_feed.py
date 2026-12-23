@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -152,6 +153,68 @@ class SignFeedTests(unittest.TestCase):
         snapshot = Metadata.from_bytes((self.repo / "metadata/2.snapshot.json").read_bytes()).signed
         self.assertEqual(snapshot.meta["targets.json"].version, 1)
         self.assertEqual(client.fetch(["catalog.json"]), [files["catalog.json"]])
+
+    def refused(self, message, action):
+        """The action ends with this message and leaves the repository as it was."""
+        before = tree(self.repo)
+        with self.assertRaisesRegex(ValueError, message):
+            action()
+        self.assertEqual(before, tree(self.repo))
+
+    def test_only_keys_that_the_repositorys_root_names_sign(self):
+        """Every app would refuse a feed that other keys signed, and the publisher would be the last to hear of it."""
+        sign_feed.publish(self.repo, bundle(2, digest(1)), self.keys, NOW)
+        others = sign_feed.Keyring.load(sign_feed.generate_keys(self.tmp / "others")).roles
+        for role in ("targets", "snapshot", "timestamp"):
+            keys = sign_feed.Keyring({**self.keys.roles, role: others[role]})
+            with self.subTest(role):
+                self.refused(f"root does not accept the {role} keys", lambda: sign_feed.publish(self.repo, bundle(3, digest(1)), keys, NOW))
+                if role != "targets":
+                    self.refused(f"root does not accept the {role} keys", lambda: sign_feed.refresh(self.repo, keys, NOW))
+
+    def test_the_newest_root_says_which_keys_sign(self):
+        sign_feed.publish(self.repo, bundle(2, digest(1)), self.keys, NOW)
+        client = self.client()
+        client.fetch(["catalog.json"])
+        others = sign_feed.Keyring.load(sign_feed.generate_keys(self.tmp / "others")).roles
+        root = Metadata.from_bytes((self.repo / "metadata/1.root.json").read_bytes())
+        for root.signed.version in range(2, 11):  # by name, "10.root.json" would come before "9.root.json"
+            if root.signed.version == 10:
+                root.signed.revoke_key(self.keys.roles["timestamp"].signers[0].public_key.keyid, "timestamp")
+                root.signed.add_key(others["timestamp"].signers[0].public_key, "timestamp")
+            root.sign(self.keys.roles["root"].signers[0])
+            (self.repo / f"metadata/{root.signed.version}.root.json").write_bytes(root.to_bytes())
+        self.refused("root does not accept the timestamp keys", lambda: sign_feed.refresh(self.repo, self.keys, NOW))
+        keys = sign_feed.Keyring({**self.keys.roles, "timestamp": others["timestamp"]})
+        sign_feed.publish(self.repo, bundle(3, digest(1)), keys, NOW)
+        self.assertEqual([bundle(3, digest(1))["catalog.json"]], client.fetch(["catalog.json"]))
+
+    def test_nothing_is_signed_under_an_expired_root(self):
+        sign_feed.publish(self.repo, bundle(2, digest(1)), self.keys, NOW)
+        end = NOW + sign_feed.LIFETIMES["root"]
+        self.refused("root expired on", lambda: sign_feed.publish(self.repo, bundle(3, digest(1)), self.keys, end))
+        self.refused("root expired on", lambda: sign_feed.refresh(self.repo, self.keys, end))
+        self.assertEqual({"snapshot": 2, "timestamp": 2}, sign_feed.refresh(self.repo, self.keys, end - timedelta(seconds=1)))
+
+    def test_a_client_finds_a_whole_feed_at_every_moment_of_a_publication(self):
+        old, new = bundle(2, digest(1)), bundle(3, digest(1), digest(2))
+        sign_feed.publish(self.repo, old, self.keys, NOW)
+        replace, seen = sign_feed._replace, []
+
+        def watched(path, data):
+            replace(path, data)
+            with tempfile.TemporaryDirectory() as directory:
+                client = sign_feed.ReferenceClient(self.repo, (self.repo / "metadata/1.root.json").read_bytes(), Path(directory))
+                seen.append(client.fetch(["catalog.json", "alpha.sha256"]))
+        with mock.patch.object(sign_feed, "_replace", watched):
+            sign_feed.publish(self.repo, new, self.keys, NOW)
+        # Two targets and the metadata of two roles come first. The timestamp turns to the new state.
+        self.assertEqual([[old["catalog.json"], old["alpha.sha256"]]] * 4 + [[new["catalog.json"], new["alpha.sha256"]]], seen)
+
+    def test_a_web_server_can_read_what_is_published(self):
+        """A temporary file is its owner's alone, and a web server mostly runs as someone else."""
+        sign_feed.publish(self.repo, bundle(2, digest(1)), self.keys, NOW)
+        self.assertEqual({0o644}, {stat.S_IMODE(path.stat().st_mode) for path in self.repo.rglob("*") if path.is_file()})
 
     def test_the_round_trip_fixtures_regenerate_byte_for_byte(self):
         out = self.tmp / "fixtures"

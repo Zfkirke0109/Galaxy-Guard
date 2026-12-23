@@ -1,14 +1,17 @@
 package com.zfkirke0109.threatscanner
 
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.zfkirke0109.threatscanner.details.Details
@@ -58,11 +61,11 @@ class MainActivity : ComponentActivity() {
         val fileDetails = findViewById<Button>(R.id.file_details)
         val folderDetails = findViewById<Button>(R.id.folder_details)
         val appsDetails = findViewById<Button>(R.id.apps_details)
-        pick.setOnClickListener { picker.launch(arrayOf("*/*")) }
+        pick.setOnClickListener { open(picker, arrayOf("*/*")) }
         cancel.setOnClickListener { model.cancel() }
         checkApps.setOnClickListener { checkInstalledApps() }
         stopApps.setOnClickListener { inventoryModel.stop() }
-        pickFolder.setOnClickListener { folderPicker.launch(null) }
+        pickFolder.setOnClickListener { open(folderPicker, null) }
         stopFolder.setOnClickListener { folderModel.stop() }
         // Issue 11.3: each result held in memory opens whole on the details screen.
         fileDetails.setOnClickListener { (model.state.value as? ScreenState.Done)?.let { showDetails(Details.File(it)) } }
@@ -118,6 +121,15 @@ class MainActivity : ComponentActivity() {
         // Closing the notice with its screen is not consent; the user is asked again at the next check.
         notice?.dismiss()
         super.onDestroy()
+    }
+
+    /** Opens one of Android's pickers, or says that this phone has none. */
+    private fun <I> open(picker: ActivityResultLauncher<I>, input: I) {
+        try {
+            picker.launch(input)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.picker_missing, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Checks installed apps once the user has accepted the notice about the list of apps (InventoryConsent). */

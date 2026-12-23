@@ -20,7 +20,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowToast
 
 /**
  * Issue 11.2 on the main screen: "Scan a folder" opens the system folder picker, scans the folder chosen there one file
@@ -147,6 +149,22 @@ class MainActivityFolderTest {
             assertTrue(pickFolder.isEnabled)
         }
         assertEquals(emptyList<List<String>?>(), provider.projections)
+    }
+
+    /** Android's documents app shows both pickers. A phone can lack it, or have it turned off by its owner or an administrator. */
+    @Test
+    fun aPhoneWithoutAFilePickerGetsAMessageInstead() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        // Robolectric then starts only activities that some installed app declares; nothing here declares a picker.
+        shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
+        for (id in listOf(R.id.pick, R.id.pick_folder)) {
+            ShadowToast.reset()
+            activity.findViewById<Button>(id).performClick()
+            assertEquals("This phone has no file picker, or it is turned off.", ShadowToast.getTextOfLatestToast())
+            assertTrue(activity.findViewById<Button>(id).isEnabled)
+        }
+        assertEquals(activity.getString(R.string.ready), activity.findViewById<TextView>(R.id.status).text.toString())
+        assertEquals(activity.getString(R.string.folder_ready), activity.findViewById<TextView>(R.id.folder_status).text.toString())
     }
 
     /** Taps "Scan a folder" and chooses [choice], the provider's folder unless another is given, in the system picker. */

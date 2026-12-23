@@ -129,6 +129,17 @@ object TestApks {
         return output
     }
 
+    /**
+     * A copy of the unsigned [input] with JAR signature files whose signature is 1 MiB of ASN.1 sequences of indefinite
+     * length, each inside the one before it. Two bytes open one, and none is closed.
+     */
+    fun withNestedSignature(input: File, output: File): File {
+        val nested = ByteArray(1 shl 20) { i -> if (i % 2 == 0) 0x30 else 0x80.toByte() }
+        val files = listOf("MANIFEST.MF" to "Manifest-Version: 1.0\r\n\r\n".toByteArray(), "A.SF" to "Signature-Version: 1.0\r\n\r\n".toByteArray(), "A.RSA" to nested)
+        val last = files.fold(input) { apk, (name, content) -> withStoredEntry(apk, "META-INF/$name", content, File("$output.$name")) }
+        return last.copyTo(output)
+    }
+
     /** A copy of [apk] with one byte of its stored resources.arsc changed. The manifest stays readable. */
     fun corrupt(apk: File, output: File): File {
         val bytes = apk.readBytes()

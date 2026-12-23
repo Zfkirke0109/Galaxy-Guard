@@ -13,19 +13,19 @@ import com.zfkirke0109.threatscanner.engine.report.Reason
  * name, and always with the caution that a name proves nothing.
  */
 object ApkText {
-    fun render(context: Context, check: ApkCheck): String {
+    internal fun render(context: Context, check: ApkCheck, space: Space = Space.summary()): String {
         val lines = mutableListOf(context.getString(R.string.apk_heading))
         when (check) {
-            is ApkCheck.Inspected -> lines += inspection(context, check.inspection)
+            is ApkCheck.Inspected -> lines += inspection(context, check.inspection, space)
             ApkCheck.NotCopied -> lines += context.getString(R.string.apk_not_copied)
             ApkCheck.NotKept -> lines += context.getString(R.string.apk_not_kept)
         }
         return lines.joinToString("\n")
     }
 
-    private fun inspection(context: Context, inspection: ApkInspection): List<String> = when (inspection) {
+    private fun inspection(context: Context, inspection: ApkInspection, space: Space): List<String> = when (inspection) {
         is ApkInspection.Checked -> when (inspection.identity.status) {
-            SignerIdentity.Status.VERIFIED -> verified(context, inspection)
+            SignerIdentity.Status.VERIFIED -> verified(context, inspection, space)
             SignerIdentity.Status.UNSIGNED -> listOf(context.getString(R.string.apk_unsigned))
             // A single APK is never inconsistent: that is a package whose APKs have different signers.
             SignerIdentity.Status.INVALID, SignerIdentity.Status.INCONSISTENT, null -> listOf(context.getString(R.string.apk_invalid))
@@ -34,14 +34,14 @@ object ApkText {
         ApkInspection.NotAnApk -> error("A file that is not an APK has no signature check")
     }
 
-    private fun verified(context: Context, inspection: ApkInspection.Checked): List<String> {
+    private fun verified(context: Context, inspection: ApkInspection.Checked, space: Space): List<String> {
         val identity = inspection.identity
         val signers = identity.current.digests()
         val lines = mutableListOf(context.getString(if (signers.size == 1) R.string.apk_verified_one else R.string.apk_verified_several))
         lines += signers
         if (identity.pastSigners.isNotEmpty()) {
             lines += context.getString(R.string.apk_rotated)
-            lines += identity.pastSigners
+            lines += space.names(context, identity.pastSigners) { it }
         }
         val name = inspection.packageName
         if (name != null) {

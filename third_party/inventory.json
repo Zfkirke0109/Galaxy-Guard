@@ -1,7 +1,7 @@
 {
   "schema": "ats-third-party-v1",
   "cargo_lock_sha256": "6d65c88bae8e2e5cab078fb1227757a2a5feabd4d5e90fbd2ab11e7b40f4d2cd",
-  "cargo_toml_sha256": "6703dfa52238f17b06600b4dd3db6b3884ed5c66c4586df2d84c1564ea41041f",
+  "cargo_toml_sha256": "1bc5c44389b50d259eb9e8455dba9e1014c6ab30213e3688b2e4457c0680791a",
   "components": [
     {
       "purl": "pkg:cargo/aho-corasick@1.1.5",

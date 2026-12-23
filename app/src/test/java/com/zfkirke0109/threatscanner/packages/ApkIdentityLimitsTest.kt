@@ -57,6 +57,19 @@ class ApkIdentityLimitsTest {
         assertEquals(ApkInspection.NotChecked(Reason.OVERSIZE), ApkIdentityInspector(ANDROID_17).inspect(zip))
     }
 
+    @Test fun aSignatureThatNestsTooDeepIsNotChecked() {
+        // apksig reads one ASN.1 value inside another by recursion, and ends in a StackOverflowError. That does not say
+        // that the signature is invalid: another reader could get past it.
+        val apk = TestApks.withNestedSignature(TestApks.template("base", folder.root), File(folder.root, "nested.apk"))
+        assertEquals(ApkInspection.NotChecked(Reason.OVERSIZE), ApkIdentityInspector(ANDROID_17).inspect(apk))
+    }
+
+    @Test fun aFileThatNeedsMoreMemoryThanThereIsIsNotChecked() {
+        // Every file here is within the limits above, and still 6 MB of them can take apksig past a heap of 256 MiB.
+        val inspection = ApkIdentityInspector(ANDROID_17).inspect(good()) { throw OutOfMemoryError("while apksig reads") }
+        assertEquals(ApkInspection.NotChecked(Reason.OVERSIZE), inspection)
+    }
+
     @Test fun aFileLargerThanAScanReadsIsNotChecked() {
         val big = File(folder.root, "big.apk")
         java.io.RandomAccessFile(big, "rw").use { it.setLength(ApkIdentityInspector.MAX_FILE + 1) }

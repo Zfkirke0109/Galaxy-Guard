@@ -115,6 +115,11 @@ class DocumentScanTest {
     fun providerFailureMidStreamIsReadError() = assertStopped(Script(ByteArray(16 * 1024), failAt = 4096),
         Reason.READ_ERROR, bytesRead = 4096)
 
+    /** A pipe closes in the same way when its provider lost its connection. The marker has 43 bytes. */
+    @Test
+    fun aStreamShortOfItsDocumentIsStalled() = assertStopped(Script(fixture("self-test.txt"), size = 44),
+        Reason.STALLED, bytesRead = 43)
+
     @Test
     fun readPastTheBudgetIsOversize() {
         serve("large", Script(ByteArray(4096)))

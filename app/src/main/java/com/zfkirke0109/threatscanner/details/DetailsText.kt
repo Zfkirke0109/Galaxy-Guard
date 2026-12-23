@@ -11,9 +11,9 @@ import com.zfkirke0109.threatscanner.packages.InventoryText
 
 /**
  * Issue 11.3: the words for the details screen. A result reads as it does on the main screen, but whole: every finding
- * and every name, where the main screen stops at 10 findings and 5 names a group. Guidance says that the app only reads,
- * so that what to do is the user's decision, and what the user can do. The engine decides; this object only chooses
- * the words.
+ * and every name that fits, where the main screen stops at 10 findings and 5 names a group. Guidance says that the app
+ * only reads, so that what to do is the user's decision, and what the user can do. The engine decides; this object only
+ * chooses the words.
  */
 object DetailsText {
     fun heading(context: Context, details: Details): String = context.getString(

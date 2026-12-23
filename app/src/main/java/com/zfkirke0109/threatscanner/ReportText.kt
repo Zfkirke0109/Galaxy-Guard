@@ -13,6 +13,7 @@ import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.packages.ApkText
 import com.zfkirke0109.threatscanner.packages.ArchiveCheck
 import com.zfkirke0109.threatscanner.packages.ArchiveText
+import com.zfkirke0109.threatscanner.packages.Space
 
 /** Renders engine reports. The engine decides; this object only chooses localized words. */
 object ReportText {
@@ -20,9 +21,12 @@ object ReportText {
     fun render(context: Context, state: ScreenState, full: Boolean = false): String = when (state) {
         ScreenState.Ready -> context.getString(R.string.ready)
         ScreenState.Busy -> context.getString(R.string.busy)
-        is ScreenState.Done -> render(context, state.report, state.archive) +
-            (state.apk?.let { "\n\n" + ApkText.render(context, it) } ?: "") +
-            (state.archive?.let { "\n\n" + ArchiveText.render(context, it, full) } ?: "")
+        is ScreenState.Done -> {
+            val space = if (full) Space.details() else Space.summary()
+            render(context, state.report, state.archive) +
+                (state.apk?.let { "\n\n" + ApkText.render(context, it, space) } ?: "") +
+                (state.archive?.let { "\n\n" + ArchiveText.render(context, it, space) } ?: "")
+        }
     }
 
     /**

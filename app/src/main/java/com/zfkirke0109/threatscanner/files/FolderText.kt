@@ -3,7 +3,6 @@ package com.zfkirke0109.threatscanner.files
 import android.content.Context
 import androidx.annotation.StringRes
 import com.zfkirke0109.threatscanner.R
-import com.zfkirke0109.threatscanner.ReportText
 import com.zfkirke0109.threatscanner.engine.DigestScanner
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.FolderEvent
@@ -12,6 +11,7 @@ import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.packages.ArchiveText
+import com.zfkirke0109.threatscanner.packages.Space
 import java.text.NumberFormat
 
 /**
@@ -22,13 +22,6 @@ import java.text.NumberFormat
  * decides; this object only chooses the words.
  */
 object FolderText {
-    /** The most names one group shows; the rest are counted. */
-    private const val GROUP_LIMIT = 5
-
-    /** The most findings shown; the rest are counted. */
-    private const val FINDING_LIMIT = 10
-
-    private const val INDENT = "  "
     private val BULLET = Char(0x2022)
 
     /** The scan's limits, as it used them. */
@@ -43,7 +36,7 @@ object FolderText {
         is FolderState.Busy -> busy(context, state)
         is FolderState.Failed -> context.getString(failure(state.reason))
         is FolderState.Restored -> restored(context, state.summary)
-        is FolderState.Done -> done(context, state.result, full)
+        is FolderState.Done -> done(context, state.result, if (full) Space.details() else Space.summary())
     }
 
     private fun busy(context: Context, state: FolderState.Busy): String {
@@ -76,7 +69,7 @@ object FolderText {
         return lines.joinToString("\n")
     }
 
-    private fun done(context: Context, result: FolderResult, full: Boolean): String {
+    private fun done(context: Context, result: FolderResult, space: Space): String {
         val report = result.report
         val summary = FolderSummary.of(report)
         val lines = listOfNotNull(
@@ -86,9 +79,9 @@ object FolderText {
             counts(context, summary),
         )
         val paragraphs = mutableListOf(lines.joinToString("\n"))
-        findings(context, report, full)?.let { paragraphs += it }
-        section(context, R.string.folder_not_checked, gaps(context, report, full))?.let { paragraphs += it }
-        section(context, R.string.folder_not_whole, notWhole(context, report, full))?.let { paragraphs += it }
+        findings(context, report, space)?.let { paragraphs += it }
+        section(context, R.string.folder_not_checked, gaps(context, report, space))?.let { paragraphs += it }
+        section(context, R.string.folder_not_whole, notWhole(context, report, space))?.let { paragraphs += it }
         data(context, report)?.let { paragraphs += it }
         return paragraphs.joinToString("\n\n")
     }
@@ -161,24 +154,13 @@ object FolderText {
         if (report != null && report.coverage == Coverage.COMPLETE && report.verdict != Verdict.NO_KNOWN_MATCH) Finding(path, report) else null
 
     /** Every finding, the most serious first, with its digest, its evidence and what else its decision says. */
-    private fun findings(context: Context, report: FolderReport, full: Boolean): String? {
+    private fun findings(context: Context, report: FolderReport, space: Space): String? {
         val found = report.documents.flatMap { document ->
             listOfNotNull(finding(document.path, document.report)) +
                 document.inside?.members.orEmpty().mapNotNull { finding(document.path + it.listed.path, it.report) }
         }.sortedByDescending { ArchiveText.rank(it.report.verdict) }
         if (found.isEmpty()) return null
-        val lines = mutableListOf(context.getString(R.string.folder_findings))
-        val shown = if (full) found else found.take(FINDING_LIMIT)
-        for (finding in shown) {
-            val scan = finding.report
-            lines += "$BULLET " + ArchiveText.path(finding.path)
-            lines += INDENT + context.getString(ArchiveText.headline(scan.verdict))
-            lines += INDENT + context.getString(R.string.archive_digest, scan.sha256)
-            lines += (ReportText.evidenceLines(context, scan) + ReportText.notes(context, scan)).map { INDENT + it }
-        }
-        val more = found.size - shown.size
-        if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_findings, more, more)
-        return lines.joinToString("\n")
+        return section(context, R.string.folder_findings, space.findings(context, found) { ArchiveText.finding(context, it.path, it.report) })
     }
 
     /** Why a document was not checked, or not all of what is inside it, in the order the screen lists them. */
@@ -246,8 +228,8 @@ object FolderText {
     }
 
     /** Every document that was not checked whole, grouped by why. */
-    private fun gaps(context: Context, report: FolderReport, full: Boolean): List<String> =
-        byGap(report).flatMap { (gap, paths) -> group(context, label(context, gap), paths, full) }
+    private fun gaps(context: Context, report: FolderReport, space: Space): List<String> =
+        byGap(report).flatMap { (gap, paths) -> group(context, label(context, gap), paths, space) }
 
     /** The paths of the documents not checked whole, by why, in the order the screen lists the reasons. */
     private fun byGap(report: FolderReport): List<Pair<Gap, List<List<String>>>> {
@@ -270,8 +252,8 @@ object FolderText {
     }
 
     /** Every folder not listed whole, grouped by why; one with several reasons is listed under each. */
-    private fun notWhole(context: Context, report: FolderReport, full: Boolean): List<String> =
-        byEvent(report).flatMap { (event, paths) -> group(context, label(context, event), paths, full) }
+    private fun notWhole(context: Context, report: FolderReport, space: Space): List<String> =
+        byEvent(report).flatMap { (event, paths) -> group(context, label(context, event), paths, space) }
 
     /** The paths of the folders not listed whole, by why, in the order the screen lists the reasons. */
     private fun byEvent(report: FolderReport): List<Pair<FolderEvent, List<List<String>>>> = FolderEvent.values().mapNotNull { event ->
@@ -279,20 +261,11 @@ object FolderText {
         if (paths.isEmpty()) null else event to paths
     }
 
-    /**
-     * A group's reason and count, then its paths: the first ones and how many more there are, or all of them. The
-     * chosen folder's path is empty.
-     */
-    private fun group(context: Context, label: String, paths: List<List<String>>, full: Boolean): List<String> {
-        val lines = mutableListOf(context.getString(R.string.archive_group, label, paths.size))
-        val shown = if (full) paths else paths.take(GROUP_LIMIT)
-        for (path in shown) {
-            lines += "$BULLET " + if (path.isEmpty()) context.getString(R.string.folder_chosen) else ArchiveText.path(path)
+    /** A group's reason and count, then its paths. The chosen folder's path is empty. */
+    private fun group(context: Context, label: String, paths: List<List<String>>, space: Space): List<String> =
+        listOf(context.getString(R.string.archive_group, label, paths.size)) + space.names(context, paths) {
+            "$BULLET " + if (it.isEmpty()) context.getString(R.string.folder_chosen) else ArchiveText.path(it)
         }
-        val more = paths.size - shown.size
-        if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_names, more, more)
-        return lines
-    }
 
     private fun section(context: Context, @StringRes heading: Int, lines: List<String>): String? =
         if (lines.isEmpty()) null else (listOf(context.getString(heading)) + lines).joinToString("\n")

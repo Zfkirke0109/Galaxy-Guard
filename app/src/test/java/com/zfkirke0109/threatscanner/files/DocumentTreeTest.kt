@@ -86,6 +86,16 @@ class DocumentTreeTest {
         assertEquals(FolderRows(emptyList(), error = true), tree().children("f1", 10))
     }
 
+    /** The IDs of up to 2,000 entries are kept until the scan ends, so a provider cannot make each as long as it likes. */
+    @Test
+    fun anEntryWithAnIdPastTheLimitFailsTheListing() {
+        val longest = "d".repeat(16_384)
+        provider.document(longest, "a.txt", "root")
+        assertEquals(longest, tree().children("root", 10).rows.single().id)
+        provider.document(longest + "d", "b.txt", "root")
+        assertThrows(IOException::class.java) { tree().children("root", 10) }
+    }
+
     /** Android 10 defined the partial flag and Android 17 the sync state; before them the provider's bits mean nothing. */
     @Test
     fun aFlagMeansSomethingOnlyOnTheReleaseThatDefinesIt() {

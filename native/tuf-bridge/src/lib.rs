@@ -1,4 +1,4 @@
-//! JNI bridge from the app to the tough TUF client (issue 03 spike).
+//! JNI bridge from the app to the tough TUF client (issue 03).
 //!
 //! One entry point refreshes the trusted metadata once and returns the verified bytes of each requested target,
 //! so a catalog and its record files come from one trusted state. Every download

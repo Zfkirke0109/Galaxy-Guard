@@ -23,7 +23,7 @@ class NoticesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_notices)
-        padForSystemBars(findViewById(R.id.notices_root))
+        padForSystemBars(findViewById(android.R.id.content)) // The list has a padding of its own.
         val privacy = intent.getBooleanExtra(PRIVACY, false)
         setTitle(if (privacy) R.string.privacy_policy else R.string.licenses)
         val text = assets.open(if (privacy) "notices/PRIVACY.txt" else "notices/NOTICES.txt").bufferedReader().use { it.readText() }

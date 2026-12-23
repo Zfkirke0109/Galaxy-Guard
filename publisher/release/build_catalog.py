@@ -33,16 +33,17 @@ MIN_READER = 1
 MAX_SOURCES = 16
 MAX_RECORDS = 200_000
 RECORD = 65
-# A reader-1 app downloads a generation's record files into memory: at most this many bytes together.
+# A reader-1 app downloads a generation's record files into memory: at most this many bytes together, and this many of catalog.json.
 MAX_GENERATION_BYTES = 32 * 1024 * 1024
+MAX_CATALOG_BYTES = 4 * 1024 * 1024
 HEX64 = re.compile(r"[0-9a-f]{64}")
 RECORD_HEX = re.compile(rb"[0-9a-f]{64}\n")
 SOURCE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 REVISION = re.compile(r"[!-~]{1,128}")
 LICENSE = re.compile(r"[A-Za-z0-9.+-]{1,64}")
 HTTPS = re.compile(r"https://[!-~]{1,504}")
-# The app's own rule (Java's \p{Cntrl}): 1-512 characters, none of them C0 controls or DEL.
-TEXT = re.compile(r"[^\x00-\x1f\x7f]{1,512}")
+# The app's own rule: 1-512 characters, and no \p{Cntrl}. That is C0 and DEL on a JVM, and also C1 on Android.
+TEXT = re.compile(r"[^\x00-\x1f\x7f-\x9f]{1,512}")
 UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 WITHDRAWAL_FIELDS = ("source", "sha256", "reason", "reviewer", "time")
@@ -177,7 +178,10 @@ def catalog(generation, sources, withdrawals=(), data_as_of=None) -> bytes:
         "sources": sorted(sources, key=lambda s: s["id"]),
         "withdrawals": sorted(withdrawals, key=lambda w: (w["source"], w["sha256"])),
     }
-    return (json.dumps(body, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    data = (json.dumps(body, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    if len(data) > MAX_CATALOG_BYTES:
+        raise ValueError(f"{CATALOG} has {len(data)} bytes; reader {MIN_READER} downloads {MAX_CATALOG_BYTES}")
+    return data
 
 
 def build(candidates, generation, registry=None, data_as_of=None) -> dict[str, bytes]:

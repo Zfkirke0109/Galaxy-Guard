@@ -57,7 +57,7 @@ The keys and their roles are in `docs/Daily_Updates.md`, section 4. The specific
 - **One root key, while enough others are safe.** They sign a new root.json that replaces it. It needs the signatures that the old root asks for and those that the new one asks for. Phones follow such changes one after another, however old their data is.
 - **So many root keys that the rest cannot reach the threshold.** Phones cannot be moved to new keys by an update. Release a new version of the app with a new first root.json, and tell people to install it. Its version number must be higher than any that the old keys signed, because the app starts from the newest root.json that it has verified (`anchor` in `native/tuf-bridge/src/lib.rs`). Until people install it, their data stays as it is, and the app says that no update check has succeeded. This has not been tried.
 
-`publisher/release/sign_feed.py` has no command that replaces a key. The app's client accepts a replacement that follows the rules, and refuses one that does not (`docs/Update_Client_Decision.md`, the root_rotation steps). [MAINTAINER: rehearse a key replacement with your signing service on a staging server before the first release, and write its commands here]
+`publisher/release/sign_feed.py` has no command that replaces a key. Once the new root.json is in the repository, it signs only with the keys that this one names, and refuses others. The app's client accepts a replacement that follows the rules, and refuses one that does not (`docs/Update_Client_Decision.md`, the root_rotation steps). [MAINTAINER: rehearse a key replacement with your signing service on a staging server before the first release, and write its commands here]
 
 ## 3. The app's signing key is lost or exposed
 
@@ -94,7 +94,7 @@ That signs the snapshot and the timestamp. When the targets are about to expire,
 build/python-tuf/bin/python publisher/release/sign_feed.py publish --keys KEYS --repo REPOSITORY --bundle PUBLISHED_BUNDLE
 ```
 
-A root.json that is about to expire needs its key holders.
+A root.json that is about to expire needs its key holders. Once it has expired, `sign_feed.py` refuses to sign, because no phone would accept the result.
 
 ## 6. Personal data may have been exposed
 

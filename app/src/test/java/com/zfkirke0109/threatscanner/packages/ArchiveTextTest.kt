@@ -14,6 +14,7 @@ import com.zfkirke0109.threatscanner.engine.report.Reason
 import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import java.util.EnumSet
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -308,6 +309,21 @@ class ArchiveTextTest {
         val shown = ArchiveText.visible(String(Character.toChars(0x1F600)).repeat(60))
         assertTrue(shown, shown.length <= 100)
         assertTrue("no surrogate pair is cut in two", shown.codePoints().noneMatch { it in 0xD800..0xDFFF })
+    }
+
+    /** Only the two ends of a long name are read, which gives what showing all of it and then cutting it would. */
+    @Test
+    fun aLongNameIsShortenedAsIfAllOfItHadBeenShown() {
+        val parts = listOf("a", "b.", " ", "$NEST", "" + Char(0x202E), "" + Char(0xE9), String(Character.toChars(0x1F600)), "" + Char(0xD83D), "" + Char(0xDE00))
+        val random = Random(1)
+        repeat(3_000) {
+            val name = (0 until random.nextInt(220)).joinToString("") { parts[random.nextInt(if (random.nextBoolean()) 2 else parts.size)] }
+            val units = name.codePoints().toArray().map { ArchiveText.visible(String(Character.toChars(it))) }
+            val whole = units.joinToString("")
+            val head = units.runningFold("", String::plus).last { it.length <= 49 }
+            val tail = units.asReversed().runningFold("") { end, unit -> unit + end }.last { it.length <= 50 }
+            assertEquals(name, if (whole.length <= 100) whole else head + ELLIPSIS + tail, ArchiveText.visible(name))
+        }
     }
 
     /** "›" separates a nested archive from a file inside it, so a name that contains one shows it as a code point. */

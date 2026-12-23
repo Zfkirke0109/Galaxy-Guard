@@ -8,7 +8,7 @@ buildscript {
 }
 
 plugins {
-    id("com.android.application") version "9.3.0" apply false
+    id("com.android.application") version "9.3.3" apply false
 }
 
 allprojects {

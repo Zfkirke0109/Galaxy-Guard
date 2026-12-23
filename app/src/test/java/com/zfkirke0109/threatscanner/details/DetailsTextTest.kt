@@ -5,6 +5,8 @@ import com.zfkirke0109.threatscanner.ScreenState
 import com.zfkirke0109.threatscanner.engine.DigestScanner
 import com.zfkirke0109.threatscanner.engine.archive.ArchiveEvent
 import com.zfkirke0109.threatscanner.engine.archive.ArchiveListing
+import com.zfkirke0109.threatscanner.engine.identity.SignerIdentity
+import com.zfkirke0109.threatscanner.engine.identity.SignerSet
 import com.zfkirke0109.threatscanner.engine.policy.Review
 import com.zfkirke0109.threatscanner.engine.report.ArchiveReport
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
@@ -20,6 +22,8 @@ import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.files.FolderResult
 import com.zfkirke0109.threatscanner.files.FolderState
 import com.zfkirke0109.threatscanner.files.FolderText
+import com.zfkirke0109.threatscanner.packages.ApkCheck
+import com.zfkirke0109.threatscanner.packages.ApkInspection
 import com.zfkirke0109.threatscanner.packages.ArchiveCheck
 import com.zfkirke0109.threatscanner.packages.InventoryResult
 import com.zfkirke0109.threatscanner.packages.InventoryScope
@@ -127,6 +131,66 @@ class DetailsTextTest {
         assertEquals((1..10).map { "$BULLET m%02d.bin".format(it) } + (1..5).map { "$BULLET s$it.txt" }, bullets(screen))
         assertFalse(shown, shown.lines().any { it.startsWith("and ") })
         assertTrue(screen.lines().containsAll(listOf("and 1 more finding", "and 1 more")))
+    }
+
+    /**
+     * A crafted ZIP of 2,000 files could fill the screen with millions of characters. Android draws every line of a text, seen
+     * or not, and gives a screen reader only its first 100,000 characters.
+     */
+    @Test
+    fun aCraftedFileCannotFillTheScreenWithText() {
+        val odd = EnumSet.of(ArchiveEvent.DUPLICATE_NAME, ArchiveEvent.AMBIGUOUS_NAME, ArchiveEvent.HEADER_MISMATCH, ArchiveEvent.CRC_MISMATCH)
+        val inside = archive(*(1..2_000).map {
+            ArchiveListing.Member(listOf(longName(it), longName(it)), DigestScanner.SELF_TEST, SIZE, odd, EnumSet.of(ArchiveEvent.TOO_DEEP)) to selfTest()
+        }.toTypedArray())
+        val keys = SignerIdentity.verified(SignerSet.ofDigests(listOf(hex(0))), (1..20_000).map(::hex))
+        val details = Details.File(ScreenState.Done(clean(1), ApkCheck.Inspected(ApkInspection.Checked(keys, null, null)), ArchiveCheck.Listed(inside)))
+        for (full in listOf(false, true)) {
+            val text = ReportText.render(context, details.state, full)
+            assertTrue("${text.length} characters", text.length <= READ_ALOUD)
+            assertCounted(text, 2_000, groups = 5)
+        }
+        // Without the long history of keys, there is room for findings, which come before the groups.
+        val shown = DetailsText.render(context, picked(clean(1), inside))
+        assertTrue("${shown.length} characters", shown.length <= READ_ALOUD)
+        assertTrue(assertCounted(shown, 2_000, groups = 5) > 200)
+    }
+
+    /** A crafted provider can also list 2,000 files under 16 folders with long names. */
+    @Test
+    fun aCraftedFolderCannotFillTheScreenWithText() {
+        val path = (1..16).map(::longName)
+        val found = folder(*(1..2_000).map { FolderReport.Document(path + longName(it), selfTest(), null, null, true) }.toTypedArray())
+        val missed = folder(*(1..2_000).map { FolderReport.Document(path + longName(it), null, FolderEvent.VIRTUAL, null, false) }.toTypedArray())
+        for (full in listOf(false, true)) {
+            val text = FolderText.render(context, FolderState.Done(found.result), full)
+            assertTrue("${text.length} characters", text.length <= READ_ALOUD)
+            assertCounted(text, 2_000, groups = 1)
+            assertTrue(FolderText.render(context, FolderState.Done(missed.result), full).length <= READ_ALOUD)
+        }
+    }
+
+    /** Ordinary names fit: here 2,000 of them, the most that one scan lists. */
+    @Test
+    fun aFullFolderWithOrdinaryNamesIsListedWhole() {
+        val names = (1..2_000).map { "scan-%04d.pdf".format(it) }
+        val shown = DetailsText.render(context, folder(*names.map { skipped(FolderEvent.NOT_LOCAL, "Reports", "2026", it) }.toTypedArray()))
+        assertEquals(names.map { "$BULLET Reports $NEST 2026 $NEST $it" }, bullets(shown))
+        assertFalse(shown.lines().any { it.startsWith("and ") })
+        assertTrue("${shown.length} characters", shown.length <= READ_ALOUD)
+    }
+
+    private fun longName(i: Int) = "%04d".format(i) + "n".repeat(4_092)
+
+    /** Every finding of [text] is shown or counted, out of [found], and so is every name in its [groups]. Returns how many findings are shown. */
+    private fun assertCounted(text: String, found: Int, groups: Int): Int {
+        val lines = text.lines()
+        val shown = lines.count { it == "  Harmless project self-test marker recognized." }
+        assertTrue("$shown findings shown", "and ${found - shown} more findings" in lines)
+        val more = lines.mapNotNull { MORE_NAMES.matchEntire(it)?.groupValues?.get(1)?.toInt() }.filter { it <= found }
+        assertEquals("groups that count what they do not show", groups, more.size)
+        assertEquals("names shown or counted", found * groups, bullets(text).size - shown + more.sum())
+        return shown
     }
 
     @Test
@@ -253,6 +317,8 @@ class DetailsTextTest {
         const val SIZE = 10L
         val BULLET = Char(0x2022)
         val NEST = Char(0x203A)
+        const val READ_ALOUD = 100_000
+        val MORE_NAMES = Regex("and (\\d+) more")
         const val READ_ONLY = "This app only reads. It never deletes, moves or changes a file or an app, so what to do about a result is your decision."
         const val FINDING = "Review each finding's evidence and where it came from before you act."
         const val REVIEW = "A result that needs review is not a confirmed finding."

@@ -72,6 +72,7 @@ class DocumentTree(
     /** One entry. Without the ID, name and type the contract requires, it cannot be named or checked, so none is read. */
     private fun read(cursor: Cursor): DocumentRow {
         val id = required(cursor, Document.COLUMN_DOCUMENT_ID)
+        if (id.length > ID_LIMIT) throw IOException("An entry has an ID of ${id.length} characters")
         val name = required(cursor, Document.COLUMN_DISPLAY_NAME)
         val mime = required(cursor, Document.COLUMN_MIME_TYPE)
         val flags = optional(cursor, Document.COLUMN_FLAGS) ?: 0L
@@ -110,6 +111,9 @@ class DocumentTree(
     }
 
     private companion object {
+        /** The most characters of an ID, which cannot be shortened. A path on Android has at most 4,096 bytes. */
+        const val ID_LIMIT = 16_384
+
         /** The most characters of a name kept in memory; the screen shows fewer. */
         const val NAME_LIMIT = 4_096
 

@@ -1,6 +1,4 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/notices_root" android:layout_width="match_parent" android:layout_height="match_parent">
-    <!-- With the rows' own padding, the text stands 24dp from every edge, as on the other screens. -->
-    <ListView android:id="@+id/notices" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:clipToPadding="false" android:divider="@null" android:paddingVertical="18dp" />
-</FrameLayout>
+<!-- With the rows' own padding, the text stands 24dp from every edge, as on the other screens. -->
+<ListView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notices" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipToPadding="false" android:divider="@null" android:paddingVertical="18dp" />

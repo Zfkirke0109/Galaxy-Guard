@@ -5,6 +5,7 @@ Standard library only. Signing is tested in tests/test_sign_feed.py.
 import hashlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -159,6 +160,8 @@ class CatalogTests(unittest.TestCase):
             "other source": dict(withdrawal, source="beta"),
             "no reviewer": dict(withdrawal, reviewer=" "),
             "control character": dict(withdrawal, reason="line\nbreak"),
+            # The app's \p{Cntrl} does not match it on a JVM. Android's does, so a phone would refuse the generation.
+            "C1 control character": dict(withdrawal, reviewer="next" + chr(0x85) + "line"),
             "time": dict(withdrawal, time="yesterday"),
             "extra field": dict(withdrawal, note="x"),
         }
@@ -190,6 +193,15 @@ class CatalogTests(unittest.TestCase):
             self.build(*two)
         with patch.object(build_catalog, "MAX_GENERATION_BYTES", 130):
             self.assertIn("beta.sha256", self.build(*two))
+        # Withdrawals make the catalog itself grow, and the app does not download a larger one either.
+        size = len(self.build(*two)[build_catalog.CATALOG])
+        with patch.object(build_catalog, "MAX_CATALOG_BYTES", size - 1), self.assertRaisesRegex(ValueError, f"catalog.json has {size} bytes"):
+            self.build(*two)
+        with patch.object(build_catalog, "MAX_CATALOG_BYTES", size):
+            self.build(*two)
+        app = (ROOT / "app/src/main/java/com/zfkirke0109/threatscanner/updates/UpdateRepository.kt").read_text("utf-8")
+        self.assertEqual({"MAX_CATALOG_BYTES": build_catalog.MAX_CATALOG_BYTES, "MAX_DOWNLOAD_BYTES": build_catalog.MAX_GENERATION_BYTES},
+                         {name: int(mib) << 20 for name, mib in re.findall(r"const val (MAX_\w+_BYTES) = (\d+)L shl 20", app)})
 
     def test_the_bundle_is_written_whole_into_a_new_directory(self):
         files = self.build(self.candidate("a", [digest(1)]))

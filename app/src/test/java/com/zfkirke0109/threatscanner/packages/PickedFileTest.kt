@@ -98,6 +98,16 @@ class PickedFileTest {
 
     private fun names(report: ArchiveReport) = report.members.map { it.listed.path.joinToString("/") }
 
+    /** The signature is read after the digest, and whatever it does there, the file's own finding stays. */
+    @Test fun aListedApkCannotHideThatBehindAnUnreadableSignature() {
+        val apk = TestApks.withNestedSignature(TestApks.template("base", folder.root), File(folder.root, "nested.apk"))
+        val result = check(apk, lookup = { DocumentScan.LookupResult(true, db) })
+        assertEquals(Verdict.REVIEW, result.report.verdict)
+        assertEquals(sha256(apk), result.report.sha256)
+        assertEquals(ApkCheck.Inspected(ApkInspection.NotChecked(Reason.OVERSIZE)), result.apk)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
     /** Issue 10.4: the project's rule set is checked too, and the report names the revision it was checked against. */
     @Test fun aRuleThatMatchesThePickedFileIsEvidence() {
         val apk = signed("good.apk", A)

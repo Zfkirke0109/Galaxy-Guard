@@ -9,6 +9,7 @@ import com.zfkirke0109.threatscanner.engine.archive.ArchiveReader
 import com.zfkirke0109.threatscanner.engine.report.ArchiveReport
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.Reason
+import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import java.text.NumberFormat
 import java.util.Locale
@@ -25,12 +26,6 @@ object ArchiveText {
     private const val NAME_LIMIT = 100
     private const val HEAD = 49
     private const val TAIL = 50
-
-    /** The most names one group shows; the rest are counted. */
-    private const val GROUP_LIMIT = 5
-
-    /** The most findings shown; the rest are counted. */
-    private const val FINDING_LIMIT = 10
 
     private const val INDENT = "  "
     private val BULLET = Char(0x2022)
@@ -81,24 +76,24 @@ object ArchiveText {
     }
 
     /**
-     * The section that follows a picked file's result. The main screen shows the first findings and the first names of
-     * each group, and counts the rest; issue 11.3: the details screen shows them [full].
+     * The section that follows a picked file's result, with the findings and the names of each group that fit in [space];
+     * the rest are counted.
      */
-    fun render(context: Context, check: ArchiveCheck, full: Boolean = false): String {
+    internal fun render(context: Context, check: ArchiveCheck, space: Space = Space.summary()): String {
         val body = when (check) {
             ArchiveCheck.NotCopied -> context.getString(R.string.archive_not_copied)
             is ArchiveCheck.NotKept -> context.getString(R.string.archive_not_kept)
-            is ArchiveCheck.Listed -> listed(context, check.report, full)
+            is ArchiveCheck.Listed -> listed(context, check.report, space)
         }
         return context.getString(R.string.archive_heading) + "\n" + body
     }
 
-    private fun listed(context: Context, report: ArchiveReport, full: Boolean): String {
+    private fun listed(context: Context, report: ArchiveReport, space: Space): String {
         val summary = listOfNotNull(summary(context, report)) + report.events.map { note(context, it) }
         val paragraphs = mutableListOf(summary.joinToString("\n"))
-        findings(context, report, full)?.let { paragraphs += it }
-        section(context, R.string.archive_not_checked, gaps(context, report, full))?.let { paragraphs += it }
-        section(context, R.string.archive_ambiguous, ambiguities(context, report, full))?.let { paragraphs += it }
+        findings(context, report, space)?.let { paragraphs += it }
+        section(context, R.string.archive_not_checked, gaps(context, report, space))?.let { paragraphs += it }
+        section(context, R.string.archive_ambiguous, ambiguities(context, report, space))?.let { paragraphs += it }
         return paragraphs.joinToString("\n\n")
     }
 
@@ -154,28 +149,25 @@ object ArchiveText {
     }
 
     /** Every file inside that matched, the most serious first, with its digest, its evidence and what else its decision says. */
-    private fun findings(context: Context, report: ArchiveReport, full: Boolean): String? {
+    private fun findings(context: Context, report: ArchiveReport, space: Space): String? {
         val found = report.members.filter { member ->
             val scan = member.report
             scan != null && scan.coverage == Coverage.COMPLETE && scan.verdict != Verdict.NO_KNOWN_MATCH
         }.sortedByDescending { rank(it.report.verdict) }
         if (found.isEmpty()) return null
-        val lines = mutableListOf(context.getString(R.string.archive_findings))
-        val shown = if (full) found else found.take(FINDING_LIMIT)
-        for (member in shown) {
-            val scan = member.report
-            lines += "$BULLET " + path(member.listed.path)
-            lines += INDENT + context.getString(headline(scan.verdict))
-            lines += INDENT + context.getString(R.string.archive_digest, scan.sha256)
-            lines += (ReportText.evidenceLines(context, scan) + ReportText.notes(context, scan)).map { INDENT + it }
-        }
-        val more = found.size - shown.size
-        if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_findings, more, more)
-        return lines.joinToString("\n")
+        val lines = space.findings(context, found) { finding(context, it.listed.path, it.report) }
+        return section(context, R.string.archive_findings, lines)
+    }
+
+    /** One finding: its path, its verdict, its digest, its evidence and what else its decision says. */
+    internal fun finding(context: Context, path: List<String>, scan: ScanReport): String {
+        val said = listOf(context.getString(headline(scan.verdict)), context.getString(R.string.archive_digest, scan.sha256)) +
+            ReportText.evidenceLines(context, scan) + ReportText.notes(context, scan)
+        return (listOf("$BULLET " + path(path)) + said.map { INDENT + it }).joinToString("\n")
     }
 
     @StringRes
-    internal fun headline(verdict: Verdict): Int = when (verdict) {
+    private fun headline(verdict: Verdict): Int = when (verdict) {
         Verdict.HIGH_CONFIDENCE -> R.string.high_confidence
         Verdict.REVIEW -> R.string.review
         Verdict.SELF_TEST -> R.string.marker
@@ -256,8 +248,8 @@ object ArchiveText {
     }
 
     /** Every file inside that was not checked, grouped by why; one inside an archive that was can be listed twice. */
-    private fun gaps(context: Context, report: ArchiveReport, full: Boolean): List<String> =
-        byGap(report).flatMap { (gap, members) -> group(context, label(context, gap), members, full) }
+    private fun gaps(context: Context, report: ArchiveReport, space: Space): List<String> =
+        byGap(report).flatMap { (gap, members) -> group(context, label(context, gap), members, space) }
 
     /** The files inside that were not checked, by why, in the order the screen lists the reasons. */
     private fun byGap(report: ArchiveReport): List<Pair<Gap, List<ArchiveReport.Member>>> {
@@ -280,21 +272,15 @@ object ArchiveText {
         -> null
     }
 
-    private fun ambiguities(context: Context, report: ArchiveReport, full: Boolean): List<String> = ArchiveEvent.values().flatMap { event ->
+    private fun ambiguities(context: Context, report: ArchiveReport, space: Space): List<String> = ArchiveEvent.values().flatMap { event ->
         val label = ambiguity(event)
         val members = if (label == null) emptyList() else report.members.filter { event in it.listed.events }
-        if (label == null || members.isEmpty()) emptyList() else group(context, context.getString(label), members, full)
+        if (label == null || members.isEmpty()) emptyList() else group(context, context.getString(label), members, space)
     }
 
-    /** A group's reason and count, then its names: the first ones and how many more there are, or all of them. */
-    private fun group(context: Context, label: String, members: List<ArchiveReport.Member>, full: Boolean): List<String> {
-        val lines = mutableListOf(context.getString(R.string.archive_group, label, members.size))
-        val shown = if (full) members else members.take(GROUP_LIMIT)
-        shown.forEach { lines += "$BULLET " + path(it.listed.path) }
-        val more = members.size - shown.size
-        if (more > 0) lines += context.resources.getQuantityString(R.plurals.archive_more_names, more, more)
-        return lines
-    }
+    /** A group's reason and count, then its names. */
+    private fun group(context: Context, label: String, members: List<ArchiveReport.Member>, space: Space): List<String> =
+        listOf(context.getString(R.string.archive_group, label, members.size)) + space.names(context, members) { "$BULLET " + path(it.listed.path) }
 
     private fun section(context: Context, @StringRes heading: Int, lines: List<String>): String? =
         if (lines.isEmpty()) null else (listOf(context.getString(heading)) + lines).joinToString("\n")
@@ -309,31 +295,38 @@ object ArchiveText {
     /**
      * A name as the screen shows it: control, formatting, separator, surrogate, private-use, unassigned and default
      * ignorable characters, and the screen's own marks, as [U+XXXX]; the space and everything else as written. A name
-     * longer than [NAME_LIMIT] keeps its start and its end around an ellipsis, never cutting a character or a code.
+     * longer than [NAME_LIMIT] keeps its start and its end around an ellipsis, never cutting a character or a code. No
+     * character is shown as less than itself, so only the two ends of a longer name are read.
      */
     internal fun visible(name: String): String {
-        val units = mutableListOf<String>()
-        var i = 0
-        while (i < name.length) {
-            val codePoint = name.codePointAt(i)
-            units += if (shown(codePoint)) String(Character.toChars(codePoint)) else "[U+" + String.format(Locale.ROOT, "%04X", codePoint) + "]"
-            i += Character.charCount(codePoint)
+        if (name.length <= NAME_LIMIT) {
+            val whole = name.codePoints().toArray().joinToString("") { written(it) }
+            if (whole.length <= NAME_LIMIT) return whole
         }
-        if (units.sumOf { it.length } <= NAME_LIMIT) return units.joinToString("")
         val head = StringBuilder()
-        for (unit in units) {
-            if (head.length + unit.length > HEAD) break
-            head.append(unit)
+        var start = 0
+        while (start < name.length) {
+            val codePoint = name.codePointAt(start)
+            val next = written(codePoint)
+            if (head.length + next.length > HEAD) break
+            head.append(next)
+            start += Character.charCount(codePoint)
         }
-        val tail = ArrayDeque<String>()
-        var tailLength = 0
-        for (unit in units.asReversed()) {
-            if (tailLength + unit.length > TAIL) break
-            tail.addFirst(unit)
-            tailLength += unit.length
+        val tail = StringBuilder()
+        var end = name.length
+        while (end > 0) {
+            val codePoint = name.codePointBefore(end)
+            val next = written(codePoint)
+            if (tail.length + next.length > TAIL) break
+            tail.insert(0, next)
+            end -= Character.charCount(codePoint)
         }
-        return head.toString() + ELLIPSIS + tail.joinToString("")
+        return head.append(ELLIPSIS).append(tail).toString()
     }
+
+    /** One character of a name: itself, or its code point. */
+    private fun written(codePoint: Int): String =
+        if (shown(codePoint)) String(Character.toChars(codePoint)) else "[U+" + String.format(Locale.ROOT, "%04X", codePoint) + "]"
 
     private fun shown(codePoint: Int): Boolean {
         if (codePoint == ' '.code) return true

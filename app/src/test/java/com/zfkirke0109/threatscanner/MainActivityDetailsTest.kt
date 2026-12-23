@@ -15,6 +15,7 @@ import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.files.FakeTreeProvider
 import com.zfkirke0109.threatscanner.packages.InventoryConsent
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -132,11 +133,12 @@ class MainActivityDetailsTest {
         assertNull(started.extras)
     }
 
-    /** Taps "Pick a file" and chooses [choice] in the system file picker. */
+    /** Taps "Choose a file", which asks for files of every type, and chooses [choice] in the system file picker. */
     private fun pick(activity: MainActivity, choice: Uri) {
         activity.findViewById<Button>(R.id.pick).performClick()
         val started = shadowOf(activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, started.intent.action)
+        assertArrayEquals(arrayOf("*/*"), started.intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES))
         shadowOf(activity).receiveResult(started.intent, Activity.RESULT_OK, Intent().setData(choice))
     }
 

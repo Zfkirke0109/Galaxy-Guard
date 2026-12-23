@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.provider.OpenableColumns
 import java.io.Closeable
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -30,19 +31,30 @@ import kotlin.concurrent.withLock
  * The open runs on [opens], so a provider that ignores the signal holds that thread only. The reader waits for the
  * open, and once the signal is cancelled at most [graceMs] more. Then it gives the open up as stopped, and a descriptor
  * that arrives later is closed at once.
+ *
+ * A stream looks the same at its end whether its provider sent everything or lost its connection. So the open of a
+ * stream includes asking the provider for the document's size, which the reader compares with what it got.
  */
 class DocumentOpener(
     private val resolver: ContentResolver,
     private val opens: Executor,
     private val graceMs: Long = GRACE_MS,
 ) {
-    /** An open document: its descriptor, and whatever keeps its provider until [close]. */
-    class Opened internal constructor(val descriptor: ParcelFileDescriptor, private val release: AutoCloseable?) : Closeable {
+    /**
+     * An open document: its descriptor, and its provider's client until [close]. A stream shorter than [size], which its
+     * provider gives for the document, is not the whole document. It is 0 when the provider gives none, and for a file,
+     * which ends where it ends.
+     */
+    class Opened internal constructor(
+        val descriptor: ParcelFileDescriptor,
+        val size: Long,
+        private val client: ContentProviderClient,
+    ) : Closeable {
         override fun close() {
             try {
                 descriptor.close()
             } finally {
-                release?.close()
+                client.close()
             }
         }
     }
@@ -59,12 +71,33 @@ class DocumentOpener(
             ?: throw FileNotFoundException("No provider serves this document")
         val pending = PendingOpen(client)
         try {
-            opens.execute { pending.run { client.openFile(uri, "r", signal) } }
+            opens.execute { pending.run { ask(client, uri, signal) } }
         } catch (e: RejectedExecutionException) {
             client.close()
             throw IOException("No thread is free to open the document", e)
         }
         return pending.await(signal, graceMs)
+    }
+
+    /** The document as [client] opens it. A provider that dies before it answers for a stream's size has not opened it. */
+    private fun ask(client: ContentProviderClient, uri: Uri, signal: CancellationSignal): Opened? {
+        val descriptor = client.openFile(uri, "r", signal) ?: return null
+        return try {
+            Opened(descriptor, if (descriptor.statSize < 0) size(client, uri, signal) else 0, client)
+        } catch (e: Throwable) {
+            descriptor.close()
+            throw e
+        }
+    }
+
+    /** The document's size as its provider gives it, or 0 if it gives none. Throws [RemoteException] if it died. */
+    private fun size(client: ContentProviderClient, uri: Uri, signal: CancellationSignal): Long = try {
+        client.query(uri, arrayOf(OpenableColumns.SIZE), null, signal)?.use { row ->
+            row.moveToFirst()
+            row.getLong(row.getColumnIndexOrThrow(OpenableColumns.SIZE))
+        } ?: 0
+    } catch (_: RuntimeException) {
+        0 // It has no such document or column, refuses the question, or gives something else.
     }
 
     /** One open in progress: its outcome once the provider answers, unless the reader gave it up first. */
@@ -73,11 +106,11 @@ class DocumentOpener(
         private val changed = lock.newCondition()
         private var answered = false
         private var abandoned = false
-        private var descriptor: ParcelFileDescriptor? = null
+        private var opened: Opened? = null
         private var failure: Throwable? = null
 
         /** On the open's thread: runs [open] and hands its outcome to the reader, or closes it if the reader is gone. */
-        fun run(open: () -> ParcelFileDescriptor?) {
+        fun run(open: () -> Opened?) {
             val outcome = try {
                 Result.success(open())
             } catch (e: Throwable) {
@@ -86,15 +119,14 @@ class DocumentOpener(
             val late = lock.withLock {
                 if (!abandoned) {
                     answered = true
-                    descriptor = outcome.getOrNull()
+                    opened = outcome.getOrNull()
                     failure = outcome.exceptionOrNull()
                     changed.signalAll()
                 }
                 abandoned
             }
             if (late) {
-                outcome.getOrNull()?.let { runCatching { it.close() } }
-                client.close()
+                runCatching { (outcome.getOrNull() ?: client).close() }
             }
         }
 
@@ -121,12 +153,8 @@ class DocumentOpener(
                 client.close()
                 throw if (error is RemoteException) IOException("The document's provider failed", error) else error
             }
-            val opened = descriptor
-            if (opened == null) {
-                client.close()
-                return null
-            }
-            return Opened(opened, client)
+            if (opened == null) client.close()
+            return opened
         }
     }
 

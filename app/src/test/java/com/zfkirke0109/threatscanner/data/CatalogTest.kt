@@ -90,6 +90,14 @@ class CatalogTest {
         assertEquals(1, Catalog.parse(withWithdrawal.toString().toByteArray()).withdrawals.size)
     }
 
+    /** JSONObject reads what is nested by recursion, so a catalog of brackets would use up the thread's stack. */
+    @Test
+    fun aCatalogOfNestedBracketsIsRefused() {
+        for (bracket in listOf("[", "{\"a\":")) {
+            assertRefused(bracket, RejectReason.INVALID_CATALOG, ("{\"note\":" + bracket.repeat(500_000)).toByteArray())
+        }
+    }
+
     private fun source(json: JSONObject) = json.getJSONArray("sources").getJSONObject(0)
 
     private fun assertRefused(name: String, reason: RejectReason, bytes: ByteArray) {

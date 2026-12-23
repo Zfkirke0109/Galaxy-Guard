@@ -2,6 +2,7 @@
     <string name="app_name">Android Threat Scanner</string>
     <string name="intro">Select a file to check its SHA-256 against the bundled surveillance-app indicator list. Scanning happens on this device.</string>
     <string name="pick">Choose a file</string>
+    <string name="picker_missing">This phone has no file picker, or it is turned off.</string>
     <string name="cancel">Cancel scan</string>
     <string name="ready">Ready to scan.</string>
     <string name="busy">Reading the selected file…</string>

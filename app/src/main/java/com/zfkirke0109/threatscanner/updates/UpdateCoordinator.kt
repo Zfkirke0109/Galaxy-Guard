@@ -17,7 +17,7 @@ class UpdateCoordinator(
     fun update(): UpdateResult {
         val result = try {
             attempt()
-        } catch (failure: RuntimeException) {
+        } catch (failure: Throwable) {
             status.record(clock.instant(), UpdateResult.Deferred(DeferReason.UNAVAILABLE))
             throw failure
         }

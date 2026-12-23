@@ -1,9 +1,9 @@
-"""Disposable TUF repositories ("vectors") for the update-client spike (issue 03).
+"""Disposable TUF repositories ("vectors") that hold the app's update client to python-tuf's answers (issue 03).
 
 Each vector is a trusted root plus one or more repository states that a client refreshes in order, keeping its
 trusted metadata between steps as it would across app restarts. Every step names the target to fetch and the
-expected outcome. The python-tuf ngclient reference must accept exactly the steps marked "accept". Any candidate
-client (issue 03.2) must reach the same outcome for every step.
+expected outcome. The python-tuf ngclient reference must accept exactly the steps marked "accept". The app's client must
+reach the same outcome for every step.
 
 Keys come from fixed, public seeds. They are test keys: nothing outside these vectors may trust them.
 Ed25519 signatures are deterministic and every date is fixed, so regeneration is byte-for-byte reproducible.

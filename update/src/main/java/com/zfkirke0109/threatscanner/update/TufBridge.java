@@ -5,9 +5,9 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 
 /**
- * The tough TUF client behind one JNI call (issue 03 spike). Nothing here is used by the app until the update
- * path is enabled (issue 06). Callers load the native library first: {@code System.loadLibrary("tuf_bridge")}
- * on Android, {@code System.load(path)} in host tests.
+ * The tough TUF client behind one JNI call (issue 03). The app checks every update through it (issue 06). Callers load
+ * the native library first: {@code System.loadLibrary("tuf_bridge")} on Android, {@code System.load(path)} in host
+ * tests.
  */
 public final class TufBridge {
     private TufBridge() {}

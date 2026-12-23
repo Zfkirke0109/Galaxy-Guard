@@ -22,9 +22,9 @@ public final class DigestScanner {
         public SizeLimit() { super("Read limit exceeded"); }
     }
 
-    /** The provider returned zero bytes without reaching EOF. */
+    /** The provider stopped before the end of the file: it returned zero bytes, or the file is known to be longer. */
     public static final class Stalled extends IOException {
-        public Stalled() { super("Provider returned an empty read without EOF"); }
+        public Stalled() { super("The provider stopped before the end of the file"); }
     }
 
     public static String hash(InputStream input, long maxBytes, BooleanSupplier cancelled)

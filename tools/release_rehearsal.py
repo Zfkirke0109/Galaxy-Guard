@@ -2,9 +2,11 @@
 """Issue 14.5: rehearse a release of the current commit, on this machine and with a key that nobody keeps.
 
 Two clones of the commit are built at different paths, each with its own Gradle, Cargo and Android home, and must give
-the same bytes. The APKs are then checked against the release contract, signed with a key that is made for the run and
-deleted, and verified. The record says it is a rehearsal. This tool takes no other key: a production key never passes
-through it. It needs the Android SDK, the NDK, JDK 17, rustup and the network, and several gigabytes in --work.
+the same bytes. The second build takes over the libraries that the first one downloaded: Gradle checks each of them
+against its digest again, and Maven Central asks not to be asked twice for the same files. The APKs are then checked
+against the release contract, signed with a key that is made for the run and deleted, and verified. The record says it is
+a rehearsal. This tool takes no other key: a production key never passes through it. It needs the Android SDK, the NDK,
+JDK 17, rustup and the network, and several gigabytes in --work.
 
     python3 tools/release_rehearsal.py --work /tmp/rehearsal --out build/release-rehearsal
 """
@@ -19,7 +21,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,10 +44,8 @@ PASSED_ON = (
     "http_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "CARGO_HTTP_CAINFO",
 )
 BUILD = ("--no-daemon", "--no-build-cache", "--console=plain", "-Pkotlin.compiler.execution.strategy=in-process", "-Pandroid.builder.sdkDownload=false")
+LIBRARIES = "caches/modules-2"  # in a Gradle home: what Gradle downloaded, and nothing that a build made
 ABOUT = 'println "rehearsal: gradle ${gradle.gradleVersion}, java ${System.getProperty(\'java.runtime.version\')} (${System.getProperty(\'java.vendor\')})"\n'
-# Empty homes ask Maven Central for hundreds of files at once, and it can answer HTTP 429. Gradle asks again twice, within
-# seconds, and then fails. The build starts again after these seconds, and only what it has not downloaded yet is missing.
-RATE_LIMIT, WAITS = "Received status code 429 from server", (30, 60, 120, 240, 480)
 # Left to itself, apksigner adds JAR signature files, which Android 9 and later do not need, and changes the padding between
 # the files. The signed APK would then no longer be the reproducible one with a signing block added.
 SIGNING = ("--v1-signing-enabled", "false", "--v4-signing-enabled", "false", "--alignment-preserved", "true")
@@ -54,9 +53,7 @@ MAGIC = b"APK Sig Block 42"
 
 
 class Stop(Exception):
-    """The rehearsal cannot go on, and leaves no record. A command that failed leaves everything it printed in `output`."""
-
-    output = ""
+    """The rehearsal cannot go on, and leaves no record."""
 
 
 def signing_problems(unsigned, signed):
@@ -100,31 +97,24 @@ def run(*command, cwd=None, env=None):
     result = subprocess.run([str(part) for part in command], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     output = result.stdout.decode("utf-8", "replace")
     if result.returncode:
-        failure = Stop("\n".join([*output.splitlines()[-40:], f"{Path(command[0]).name} ended with {result.returncode}"]))
-        failure.output = output
-        raise failure
+        raise Stop("\n".join([*output.splitlines()[-40:], f"{Path(command[0]).name} ended with {result.returncode}"]))
     return output
 
 
-def build(root, commit, directory, *, zone, about):
+def build(root, commit, directory, *, zone, about, libraries=None):
     """Clones the commit into a directory of its own, builds both channels there, and returns the clone and Gradle's output."""
     clone = directory / "source"
+    run("git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", root, clone)
+    run("git", "-C", clone, "checkout", "--quiet", "--detach", commit)
     environment = {name: os.environ[name] for name in PASSED_ON if name in os.environ}
     environment.update(LANG="C.UTF-8", TZ=zone)
     for name, home in (("GRADLE_USER_HOME", "gradle"), ("CARGO_HOME", "cargo"), ("ANDROID_USER_HOME", "android")):
         (directory / home).mkdir()
         environment[name] = str(directory / home)
-    for wait in (*WAITS, None):
-        run("git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", root, clone)
-        run("git", "-C", clone, "checkout", "--quiet", "--detach", commit)
-        try:
-            return clone, run(clone / "gradlew", *BUILD, "--init-script", about, *(f":app:assemble{channel.capitalize()}Release" for channel in CHANNELS), cwd=clone, env=environment)
-        except Stop as failure:
-            if wait is None or RATE_LIMIT not in failure.output:
-                raise
-        print(f"    a server asks for fewer downloads (HTTP 429): this build starts again, from a new clone, in {wait} s", flush=True)
-        shutil.rmtree(clone)
-        time.sleep(wait)
+    if libraries:
+        shutil.copytree(libraries, directory / "gradle" / LIBRARIES, ignore=shutil.ignore_patterns("*.lock", "gc.properties"))
+    output = run(clone / "gradlew", *BUILD, "--init-script", about, *(f":app:assemble{channel.capitalize()}Release" for channel in CHANNELS), cwd=clone, env=environment)
+    return clone, output
 
 
 def release_apk(clone, channel):
@@ -172,12 +162,13 @@ def rehearse(root, work, build_tools):
 
     about = work / "about.gradle"
     about.write_text(ABOUT, encoding="utf-8")
-    clones = []
+    clones, libraries = [], None
     for number, (place, zone) in enumerate((("a", "UTC"), ("another/place", "Pacific/Kiritimati")), 1):
         print(f"build {number} of 2 ...", flush=True)
         (work / place).mkdir(parents=True)
-        clone, output = build(root, commit, work / place, zone=zone, about=about)
+        clone, output = build(root, commit, work / place, zone=zone, about=about, libraries=libraries)
         clones.append(clone)
+        libraries = work / place / "gradle" / LIBRARIES
     versions = re.search(r"(?m)^rehearsal: gradle (\S+), java (.+)$", output)
     if not versions:
         raise Stop("Gradle did not say which versions it runs on")
@@ -197,8 +188,8 @@ def rehearse(root, work, build_tools):
         checks += [{"channel": channel, "check": name, "problems": problems} for name, problems in zip(CHECKS, outcomes, strict=True)]
 
     manifest = check_release_apk.manifest(apks["base"], build_tools)[1]
-    when = datetime.fromtimestamp(committed, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    bom = third_party.sbom(clones[0], manifest["versionName"], commit, when).encode("utf-8")
+    time = datetime.fromtimestamp(committed, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    bom = third_party.sbom(clones[0], manifest["versionName"], commit, time).encode("utf-8")
     record = {
         "schema": SCHEMA, "what": "a rehearsal, signed with a key that was made for it and deleted; not a release", "passed": not any(check["problems"] for check in checks),
         "commit": commit, "version_name": manifest["versionName"], "version_code": manifest["versionCode"],

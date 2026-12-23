@@ -129,11 +129,13 @@ class DocumentReader(
 
 /**
  * At end of file, asks a provider pipe that can report errors whether its writer failed. A provider that closes
- * with an error then surfaces as an IOException (READ_ERROR) instead of looking like a shorter, complete file.
+ * with an error then surfaces as an IOException (READ_ERROR) instead of looking like a shorter, complete file. So does
+ * a stream that ends short of the size its provider gives for the document (STALLED).
  */
-private class CheckedDocumentStream(private val document: DocumentOpener.Opened) :
+internal class CheckedDocumentStream(private val document: DocumentOpener.Opened) :
     FilterInputStream(ParcelFileDescriptor.AutoCloseInputStream(document.descriptor)) {
     private val fd = document.descriptor
+    private var count = 0L
 
     override fun close() {
         try {
@@ -143,13 +145,14 @@ private class CheckedDocumentStream(private val document: DocumentOpener.Opened)
         }
     }
 
-    override fun read(): Int = super.read().also { if (it == -1) checkProvider() }
+    override fun read(): Int = super.read().also { if (it == -1) checkProvider() else count++ }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-        super.read(buffer, offset, length).also { if (it == -1) checkProvider() }
+        super.read(buffer, offset, length).also { if (it == -1) checkProvider() else count += it }
 
     private fun checkProvider() {
         if (fd.canDetectErrors()) fd.checkError()
+        if (count < document.size) throw DigestScanner.Stalled()
     }
 }
 

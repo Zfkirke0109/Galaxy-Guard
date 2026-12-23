@@ -4,9 +4,11 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -33,6 +35,8 @@ class FixtureProvider : ContentProvider() {
         val failAt: Int? = null,
         /** Refuse the open, as a provider does once a grant is gone. */
         val denyOpen: Boolean = false,
+        /** The size to give for the document when asked, whatever is sent. */
+        val size: Long? = null,
         val chunk: Int = 4096,
     ) {
         val reachedHold = CountDownLatch(1)
@@ -122,8 +126,11 @@ class FixtureProvider : ContentProvider() {
 
     override fun getType(uri: Uri) = "application/octet-stream"
 
+    /** The size a script gives for its document. This provider answers nothing else. */
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?):
-        Cursor? = null
+        Cursor? = scripts[uri.lastPathSegment]?.size?.let { size ->
+            MatrixCursor(arrayOf(OpenableColumns.SIZE)).apply { addRow(arrayOf(size)) }
+        }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()
 

@@ -14,6 +14,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,14 +100,15 @@ class UpdateWorkerTest {
 
     @Test
     fun aFailedAttemptIsRecordedBeforeItIsReported() {
-        val coordinator = UpdateCoordinator(status, Clock.fixed(T2, ZoneOffset.UTC)) { throw IllegalStateException("bug") }
-        val worker = TestListenableWorkerBuilder<UpdateWorker>(context)
-            .setWorkerFactory(UpdateWorkerFactory { coordinator })
-            .build()
-        val thrown = runCatching { worker.doWork() }.exceptionOrNull()
-        assertEquals("bug", thrown?.message)
-        assertEquals(UpdateStatus.Attempt(T2, UpdateStatus.Outcome.DEFERRED, "UNAVAILABLE"), status.read().lastAttempt)
-        assertNull(status.read().lastVerifiedAt)
+        for ((time, failure) in listOf(T1 to IllegalStateException("a bug"), T2 to OutOfMemoryError("too little memory"))) {
+            val coordinator = UpdateCoordinator(status, Clock.fixed(time, ZoneOffset.UTC)) { throw failure }
+            val worker = TestListenableWorkerBuilder<UpdateWorker>(context)
+                .setWorkerFactory(UpdateWorkerFactory { coordinator })
+                .build()
+            assertSame(failure, runCatching { worker.doWork() }.exceptionOrNull())
+            assertEquals(UpdateStatus.Attempt(time, UpdateStatus.Outcome.DEFERRED, "UNAVAILABLE"), status.read().lastAttempt)
+            assertNull(status.read().lastVerifiedAt)
+        }
     }
 
     @Test

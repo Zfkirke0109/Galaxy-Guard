@@ -1,5 +1,6 @@
 package com.zfkirke0109.threatscanner.data
 
+import android.annotation.SuppressLint
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteFullException
 import java.io.BufferedInputStream
@@ -86,7 +87,7 @@ sealed interface ImportResult {
  */
 class GenerationImporter(
     private val store: EvidenceStore,
-    private val usableSpace: () -> Long = { store.file.absoluteFile.parentFile?.usableSpace ?: 0L },
+    private val usableSpace: () -> Long = { freeNow(store) },
 ) {
     fun import(snapshot: GenerationSnapshot): ImportResult {
         check(snapshot)?.let { return ImportResult.Rejected(it) }
@@ -252,6 +253,14 @@ class GenerationImporter(
         private val LICENSE = Regex("[A-Za-z0-9.+-]{1,64}")
         private val HTTPS = Regex("https://[!-~]{1,504}")
         private val UTC_TIME = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+        /**
+         * What is free on the database's volume now. Lint suggests `StorageManager.getAllocatableBytes`, which also counts
+         * what Android could free by clearing other apps' caches: deliberately not used. Android clears them itself long
+         * before as little as [RESERVE_BYTES] is left, and an update can wait: the active generation stays in use.
+         */
+        @SuppressLint("UsableSpace")
+        private fun freeNow(store: EvidenceStore): Long = store.file.absoluteFile.parentFile?.usableSpace ?: 0L
 
         private const val ACTIVE_SQL =
             "SELECT a.generation, g.digest FROM active a JOIN generation g ON g.id = a.generation WHERE a.id = 1"
