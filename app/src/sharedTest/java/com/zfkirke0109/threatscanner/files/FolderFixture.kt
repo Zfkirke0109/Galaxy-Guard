@@ -2,7 +2,6 @@ package com.zfkirke0109.threatscanner.files
 
 import android.content.Context
 import android.net.Uri
-import com.zfkirke0109.threatscanner.DocumentOpener
 import com.zfkirke0109.threatscanner.FixtureTreeProvider
 import com.zfkirke0109.threatscanner.engine.DigestScanner
 import com.zfkirke0109.threatscanner.engine.report.Coverage
@@ -27,8 +26,8 @@ object FolderFixture {
     /** How soon a stop during an open that ends on its signal must end the scan, in milliseconds. */
     const val STOP_MS = 2_000L
 
-    /** How soon a stop during an open that ignores its signal must end the scan: the opener's grace period and [STOP_MS]. */
-    const val IGNORED_STOP_MS = DocumentOpener.GRACE_MS + STOP_MS
+    /** How soon a stop during an open that ignores its signal must end the scan: a grace period of 2 seconds, and [STOP_MS]. */
+    const val IGNORED_STOP_MS = 2_000L + STOP_MS
 
     /** The documents, in the order a scan reads them: each folder's in name order, level by level. */
     val PATHS = listOf(listOf("bundle.zip"), listOf("ordinary.txt"), listOf("self-test.txt"), listOf("sub", "notes.txt"))

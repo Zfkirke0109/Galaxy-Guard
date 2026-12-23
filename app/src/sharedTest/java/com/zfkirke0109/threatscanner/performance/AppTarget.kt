@@ -42,7 +42,7 @@ class AppTarget(
     override fun scan(source: Source, size: Long, job: ScanJob): DocumentResult {
         // As ScanViewModel.scan reads a picked document: one generation pinned for the scan, and the same deadline.
         val lookup = PinnedLookup { app.evidence.store() }
-        val documents = DocumentReader(app.documents, closer, lookup, { app.rules }) { app.staging }
+        val documents = DocumentReader(app.documents, app.providerWork, closer, lookup, { app.rules }) { app.staging }
         val deadline = System.nanoTime() +
             TimeUnit.MILLISECONDS.toNanos(ScanViewModel.TIMEOUT_MS - ScanViewModel.SIGNATURE_MARGIN_MS)
         return lookup.use { documents.read(uri(source, size), job, DigestScanner.MAX_BYTES, deadline) }

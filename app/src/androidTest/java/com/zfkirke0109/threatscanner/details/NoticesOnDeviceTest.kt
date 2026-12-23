@@ -45,6 +45,7 @@ class NoticesOnDeviceTest {
                 try {
                     main.onActivity { it.findViewById<Button>(button).performClick() }
                     val screen = checkNotNull(screens.waitForActivityWithTimeout(TIMEOUT_MS)) { "$asset did not open" }
+                    instrumentation.waitForIdleSync() // Android names a screen once it is created, before it lays it out.
                     lateinit var list: ListView
                     instrumentation.runOnMainSync {
                         list = screen.findViewById(R.id.notices)

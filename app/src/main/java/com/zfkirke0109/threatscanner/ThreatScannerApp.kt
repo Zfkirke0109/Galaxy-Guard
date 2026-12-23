@@ -31,8 +31,11 @@ class ThreatScannerApp : Application(), Configuration.Provider {
      */
     val staging by lazy { ApkStaging(File(cacheDir, STAGING_DIR)).also { it.purge() } }
 
-    /** Issue 13.1: opens every picked or listed document, on threads of its own. */
-    val documents by lazy { DocumentOpener(contentResolver, DocumentOpener.pool()) }
+    /** Issue 13.1: opens every picked or listed document. */
+    val documents by lazy { DocumentOpener(contentResolver) }
+
+    /** Issue 13.1: the threads of every read of a document and of every question to the provider of a folder. */
+    val providerWork by lazy { ProviderWork() }
 
     /**
      * Issue 11.3: the one result the details screen shows, handed over by the main screen. It names files and apps, so

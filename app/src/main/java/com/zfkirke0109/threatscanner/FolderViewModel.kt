@@ -39,7 +39,9 @@ class FolderViewModel(app: Application, saved: SavedStateHandle) : AndroidViewMo
     )
 
     private val folders = (app as ThreatScannerApp).let { scanner ->
-        FolderScan(app.contentResolver, scanner.documents, closer, { scanner.evidence.store() }, { scanner.rules }) { scanner.staging }
+        FolderScan(app.contentResolver, scanner.documents, scanner.providerWork, closer, { scanner.evidence.store() }, { scanner.rules }) {
+            scanner.staging
+        }
     }
 
     init {

@@ -12,8 +12,9 @@ import java.io.IOException
 
 /**
  * Issue 11.2: a folder tree the user chose in the system folder picker, listed through `DocumentsContract`. [sdk] is the
- * Android release the provider runs on, which decides which of its flags mean anything. A [signal] that is cancelled
- * ends the query in progress.
+ * Android release the provider runs on, which decides which of its flags mean anything. Once [signal] is cancelled, no
+ * query starts. One in progress goes on until the provider answers, because `DocumentsProvider` does not pass the signal of
+ * a listing or a lookup on, so [FolderScan] does not wait for it.
  */
 class DocumentTree(
     private val resolver: ContentResolver,

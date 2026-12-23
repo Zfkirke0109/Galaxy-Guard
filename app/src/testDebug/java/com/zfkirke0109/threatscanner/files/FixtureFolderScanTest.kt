@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import com.zfkirke0109.threatscanner.DocumentOpener
 import com.zfkirke0109.threatscanner.FixtureTreeProvider
+import com.zfkirke0109.threatscanner.ProviderWork
 import com.zfkirke0109.threatscanner.data.BundledRules
 import com.zfkirke0109.threatscanner.data.BundledSeed
 import com.zfkirke0109.threatscanner.data.EvidenceStore
@@ -38,7 +39,6 @@ class FixtureFolderScanTest {
     private lateinit var store: EvidenceStore
     private val scans = Executors.newSingleThreadExecutor()
     private val closer = Executors.newSingleThreadExecutor()
-    private val opens = DocumentOpener.pool()
 
     @Before
     fun open() {
@@ -53,7 +53,6 @@ class FixtureFolderScanTest {
         FixtureTreeProvider.reset()
         scans.shutdownNow()
         closer.shutdown()
-        opens.shutdownNow()
         store.close()
     }
 
@@ -96,7 +95,8 @@ class FixtureFolderScanTest {
 
     private fun folderScan() = FolderScan(
         context.contentResolver,
-        DocumentOpener(context.contentResolver, opens),
+        DocumentOpener(context.contentResolver),
+        ProviderWork(),
         closer,
         { store },
         { BundledRules.read(context.assets) },

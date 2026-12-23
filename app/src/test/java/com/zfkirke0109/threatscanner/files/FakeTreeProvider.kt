@@ -18,8 +18,8 @@ import org.robolectric.Robolectric
 /**
  * A documents provider for host tests: one tree of folders and documents held in memory. It can be told to say a
  * listing is loading or has an error, to refuse a listing or the sync-state column, to cancel every query, to give
- * every column whatever was asked for, and to run code before a document is opened. It records each folder it was
- * asked to list and the columns each query asked for.
+ * every column whatever was asked for, and to run code before it answers. It records each folder it was asked to list
+ * and the columns each query asked for.
  */
 internal class FakeTreeProvider : DocumentsProvider() {
     /** One entry. [listedAs] is the ID the provider gives in its listing; a null one breaks the contract. */
@@ -52,6 +52,14 @@ internal class FakeTreeProvider : DocumentsProvider() {
     @Volatile
     var beforeOpen: (String) -> Unit = {}
 
+    /** Runs before a folder is listed, as when a test holds the listing. */
+    @Volatile
+    var beforeList: (String) -> Unit = {}
+
+    /** Runs before a document or folder is described, as when a test holds the lookup. */
+    @Volatile
+    var beforeLookup: (String) -> Unit = {}
+
     fun folder(id: String, name: String, parent: String? = null) =
         add(Entry(id, name, Document.MIME_TYPE_DIR, null, null, 0, null, ByteArray(0), id), parent)
 
@@ -80,12 +88,14 @@ internal class FakeTreeProvider : DocumentsProvider() {
         MatrixCursor(projection ?: arrayOf(DocumentsContract.Root.COLUMN_ROOT_ID))
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
+        beforeLookup(documentId)
         val entry = entries[documentId] ?: throw FileNotFoundException("No document $documentId")
         return cursor(projection, listOf(entry))
     }
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         listed += parentDocumentId
+        beforeList(parentDocumentId)
         if (parentDocumentId in denied) throw SecurityException("The grant was revoked")
         if (parentDocumentId !in entries) throw FileNotFoundException("No folder $parentDocumentId")
         val cursor = cursor(projection, children[parentDocumentId].orEmpty().map(entries::getValue))

@@ -38,6 +38,8 @@ class NoticesActivity : ComponentActivity() {
 
 /** A row for each paragraph. "# " before it makes it the title, and "## " a heading. */
 private class Paragraphs(context: Context, paragraphs: List<String>) : ArrayAdapter<String>(context, 0, paragraphs) {
+    private val text = View.AccessibilityDelegate()
+
     // No row can be chosen, so the arrow keys scroll the text.
     override fun areAllItemsEnabled() = false
 
@@ -49,10 +51,11 @@ private class Paragraphs(context: Context, paragraphs: List<String>) : ArrayAdap
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val marks = getItemViewType(position)
-        // Up to Android 12, the list tells a screen reader that a row which cannot be chosen is disabled, unless it has a delegate.
         val row = convertView ?: LayoutInflater.from(context).inflate(ROWS[marks], parent, false)
-            .also { it.accessibilityDelegate = View.AccessibilityDelegate() }
         (row as TextView).text = getItem(position)!!.let { if (marks == 0) it else it.drop(marks + 1) }
+        // Up to Android 12, the list tells a screen reader that a row which cannot be chosen is disabled, unless it has a
+        // delegate, and it takes the delegate from every row that it uses again.
+        row.accessibilityDelegate = text
         return row
     }
 

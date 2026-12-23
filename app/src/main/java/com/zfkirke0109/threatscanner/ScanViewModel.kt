@@ -16,6 +16,7 @@ import com.zfkirke0109.threatscanner.data.PinnedLookup
 import com.zfkirke0109.threatscanner.engine.DigestScanner
 import com.zfkirke0109.threatscanner.engine.report.DocumentScan
 import com.zfkirke0109.threatscanner.engine.report.Reason
+import com.zfkirke0109.threatscanner.engine.report.ScanReport
 import com.zfkirke0109.threatscanner.engine.rules.RuleSet
 import com.zfkirke0109.threatscanner.packages.ApkIdentityInspector
 import com.zfkirke0109.threatscanner.packages.ApkStaging
@@ -24,7 +25,9 @@ import com.zfkirke0109.threatscanner.packages.DocumentResult
 import com.zfkirke0109.threatscanner.packages.PickedFile
 import java.io.File
 import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -58,7 +61,7 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
         val scanner = app as ThreatScannerApp
         // Issue 11.1: the file and every file inside it are checked against one generation, pinned for this scan only.
         val lookup = PinnedLookup { scanner.evidence.store() }
-        val documents = DocumentReader(scanner.documents, closer, lookup, { scanner.rules }) { scanner.staging }
+        val documents = DocumentReader(scanner.documents, scanner.providerWork, closer, lookup, { scanner.rules }) { scanner.staging }
         // The signature check and the listing of the files inside must end before the controller's timeout, which
         // would discard the scan's verdict too.
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS - SIGNATURE_MARGIN_MS)
@@ -88,21 +91,30 @@ class ScanViewModel(private val app: Application, saved: SavedStateHandle) : And
 /**
  * Reads one SAF document through the engine, against the database and the project's [rules]. Issue 13.1: [documents]
  * opens it through its provider's client, so the provider is given the read's signal. Cancellation cancels the signal
- * and closes the stream on a separate thread, so a blocked read returns promptly. An open still in progress ends when
- * the provider honours the signal, or when the opener's grace period after the stop runs out, whichever comes first;
- * a descriptor that arrives after that is closed at once. A document that starts like an APK is copied
- * into [staging] as it is read, and its signature is checked on that copy, as Android on this phone would check it, by
- * [deadline] (a [System.nanoTime] value) at the latest. Issue 11.1: the files inside it are listed from the same copy,
- * by [deadline] too, and checked with the same [lookup].
+ * and closes the stream on a separate thread, which ends most reads at once. Whatever a provider still holds after that is
+ * left behind with the thread that [work] gave the read, and a descriptor that arrives later is closed at once. A document
+ * that starts like an APK is copied into [staging] as it is read, and its signature is checked on that copy, as Android on
+ * this phone would check it, by [deadline] (a [System.nanoTime] value) at the latest. Issue 11.1: the files inside it are
+ * listed from the same copy, by [deadline] too, and checked with the same [lookup].
  */
 class DocumentReader(
     private val documents: DocumentOpener,
+    private val work: ProviderWork,
     private val closer: Executor,
     private val lookup: DocumentScan.Lookup,
     private val rules: () -> RuleSet,
     private val staging: () -> ApkStaging,
 ) {
-    fun read(uri: Uri, job: ScanJob, maxBytes: Long, deadline: Long): DocumentResult {
+    fun read(uri: Uri, job: ScanJob, maxBytes: Long, deadline: Long): DocumentResult = try {
+        work.await({ job.isCancelled }) { check(uri, job, maxBytes, deadline) }
+    } catch (_: InterruptedIOException) {
+        DocumentResult(ScanReport.incomplete(Reason.CANCELLED, 0, null))
+    } catch (_: IOException) {
+        // Every thread waits for a provider that has not answered.
+        DocumentResult(ScanReport.incomplete(Reason.READ_ERROR, 0, null))
+    }
+
+    private fun check(uri: Uri, job: ScanJob, maxBytes: Long, deadline: Long): DocumentResult {
         val signal = CancellationSignal()
         val stream = AtomicReference<InputStream?>(null)
         job.onCancel {
@@ -111,13 +123,8 @@ class DocumentReader(
                 runCatching { stream.getAndSet(null)?.close() }
             }
         }
-        val opener = DocumentScan.Opener {
-            val document = documents.open(uri, signal) ?: return@Opener null
-            CheckedDocumentStream(document).also { opened ->
-                stream.set(opened)
-                if (job.isCancelled) runCatching { stream.getAndSet(null)?.close() }
-            }
-        }
+        // A document that arrives after a stop is closed unread, because the scan looks for the stop before each read.
+        val opener = DocumentScan.Opener { documents.open(uri, signal)?.let { CheckedDocumentStream(it).also(stream::set) } }
         val list = { file: File, cancelled: () -> Boolean ->
             ArchiveFiles.list(file, cancelled, PickedFile.archiveBudget(deadline, System.nanoTime()))
         }

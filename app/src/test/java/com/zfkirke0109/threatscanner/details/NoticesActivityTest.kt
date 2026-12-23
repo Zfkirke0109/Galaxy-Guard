@@ -88,20 +88,30 @@ class NoticesActivityTest {
 
     /**
      * Up to Android 12, a list tells a screen reader that a row which cannot be chosen is disabled, unless the row has an
-     * accessibility delegate of its own. This test runs on Android 17's framework, which no longer does, so it also asks
-     * for that delegate; on a device, NoticesOnDeviceTest asks what a screen reader is told.
+     * accessibility delegate of its own, and it takes that delegate from a row that it uses again. This test runs on
+     * Android 17's framework, which tells a screen reader no such thing but still takes the delegate, so it also asks for
+     * the delegate; on a device, NoticesOnDeviceTest asks what a screen reader is told.
      */
     @Test
     fun aRowIsTextToAScreenReader() {
         shadowOf(app.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
-        val list = open(privacy = true).list
-        assertTrue("${list.childCount} rows", list.childCount > 3)
-        for (i in 0 until list.childCount) {
-            val info = list.getChildAt(i).createAccessibilityNodeInfo()
-            assertFalse("${info.text}", info.isClickable)
-            assertTrue("${info.text}", info.isEnabled)
-            assertEquals("${info.text}", list.getChildAt(i).isAccessibilityHeading, info.isHeading)
-            assertEquals("${info.text}", View.AccessibilityDelegate::class.java, list.getChildAt(i).accessibilityDelegate?.javaClass)
+        for (privacy in listOf(false, true)) {
+            val list = open(privacy).list
+            val rows = HashSet<View>()
+            do {
+                for (row in (0 until list.childCount).map(list::getChildAt)) {
+                    val info = row.createAccessibilityNodeInfo()
+                    assertFalse("${info.text}", info.isClickable)
+                    assertTrue("${info.text}", info.isEnabled)
+                    assertEquals("${info.text}", row.isAccessibilityHeading, info.isHeading)
+                    assertEquals("${info.text}", View.AccessibilityDelegate::class.java, row.accessibilityDelegate?.javaClass)
+                    rows += row
+                }
+                val more = list.canScrollList(1)
+                list.scrollListBy(list.height)
+            } while (more)
+            assertEquals(list.count - 1, list.lastVisiblePosition)
+            assertTrue("${rows.size} rows for ${list.count} paragraphs", rows.size < list.count)
         }
     }
 

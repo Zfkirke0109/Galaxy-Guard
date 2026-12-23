@@ -66,12 +66,15 @@ class DocumentScanTest {
         assertEquals(ReportText.render(context, report), status(scenario))
     }
 
+    /** On Android 9 the read ends only once its provider sends more, and only then can the provider see that it is gone. */
     @Test
     fun cancelReleasesABlockedRead() = withScreen { scenario, model ->
-        val held = serve("held", Script(ByteArray(64 * 1024), holdAt = 8 * 1024))
+        // More than a pipe and one read can take, so that the provider writes once more after the read has ended.
+        val held = serve("held", Script(ByteArray(256 * 1024), holdAt = 8 * 1024))
         serve("marker", Script(fixture("self-test.txt")))
         scan(model, "held")
         assertTrue("the read never reached the hold", held.reachedHold.await(120, SECONDS))
+        SystemClock.sleep(1_000) // The reader takes what was sent and waits for more.
         onMain { model.cancel() }
         val cancelled = awaitReport(model) { true }
         assertEquals(Reason.CANCELLED, cancelled.reason)
@@ -124,11 +127,10 @@ class DocumentScanTest {
     fun readPastTheBudgetIsOversize() {
         serve("large", Script(ByteArray(4096)))
         val closer = Executors.newSingleThreadExecutor()
-        val opens = DocumentOpener.pool()
         try {
             val staging = ApkStaging(File(context.cacheDir, "apk-staging-test"))
-            val documents = DocumentOpener(context.contentResolver, opens)
-            val reader = DocumentReader(documents, closer, { error("lookup after an oversize read") },
+            val documents = DocumentOpener(context.contentResolver)
+            val reader = DocumentReader(documents, ProviderWork(), closer, { error("lookup after an oversize read") },
                 { BundledRules.read(context.assets) }) { staging }
             val result = reader.read(FixtureProvider.uri(context, "large"), ScanJob(1), maxBytes = 1024, deadline = System.nanoTime() + 60_000_000_000)
             val report = result.report
@@ -138,7 +140,6 @@ class DocumentScanTest {
             assertNull(report.sha256)
         } finally {
             closer.shutdown()
-            opens.shutdown()
         }
     }
 
