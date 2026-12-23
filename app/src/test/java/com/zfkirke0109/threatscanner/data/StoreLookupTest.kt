@@ -79,6 +79,22 @@ class StoreLookupTest {
         assertFalse(lookup.lookup(FIRST_SEED).listed)
     }
 
+    /** Issue 14.6: what the source withdrew is no match, and the answer says so, about that file and in that generation only. */
+    @Test
+    fun aWithdrawnRecordIsSaidButIsNoMatch() {
+        val withdrawal = Withdrawal("alpha", digest(3), "Listed by mistake", "reviewer-1", "2026-12-01T00:00:00Z")
+        GenerationImporter(store).import(generation(2, source("alpha", canonical(digest(1), digest(3)))))
+        assertEquals(true to false, lookup.lookup(digest(3)).let { it.listed to it.withdrawn })
+        GenerationImporter(store).import(generation(3, source("alpha", canonical(digest(1))), withdrawals = listOf(withdrawal)))
+        val answer = lookup.lookup(digest(3))
+        assertEquals(false to true, answer.listed to answer.withdrawn)
+        assertEquals(DatabaseIdentity("alpha", "rev-alpha", DATE, 1, 3), answer.database)
+        assertEquals(true to false, lookup.lookup(digest(1)).let { it.listed to it.withdrawn })
+        assertEquals(false to false, lookup.lookup(digest(2)).let { it.listed to it.withdrawn })
+        GenerationImporter(store).import(generation(4, source("alpha", canonical(digest(1), digest(3)))))
+        assertEquals("a later generation may list it again", true to false, lookup.lookup(digest(3)).let { it.listed to it.withdrawn })
+    }
+
     @Test
     fun aGenerationWithSeveralSourcesIsNotReportedAsOne() {
         assertEquals(Verdict.NO_KNOWN_MATCH, scan("ordinary.txt").verdict)

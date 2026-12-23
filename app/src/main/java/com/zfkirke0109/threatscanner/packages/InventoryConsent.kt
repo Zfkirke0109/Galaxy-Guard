@@ -21,8 +21,8 @@ class InventoryConsent(private val prefs: SharedPreferences, private val notice:
     }
 
     companion object {
-        /** Issue 10.5: the notice names the signers, permissions and declared components that a check reads. */
-        const val NOTICE = 2
+        /** Since issue 14.8 the notice also names the time of each app's last update; the one before (issue 10.5) did not. */
+        const val NOTICE = 3
         private const val PREFERENCES = "inventory"
         private const val ACCEPTED = "notice_accepted"
 

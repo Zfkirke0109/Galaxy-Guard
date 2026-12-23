@@ -18,7 +18,7 @@ val cargoBuildHost by tasks.registering(Exec::class) {
     description = "Builds the host tuf-bridge library with the locked dependency set."
     workingDir = crate.asFile
     commandLine("cargo", "build", "--release", "--locked")
-    inputs.files(crate.file("Cargo.toml"), crate.file("Cargo.lock"), crate.file("build.rs"))
+    inputs.files(crate.file("Cargo.toml"), crate.file("Cargo.lock"), crate.file("rust-toolchain.toml"), crate.file("build.rs"))
     inputs.dir(crate.dir("src"))
     outputs.file(hostLibrary)
 }

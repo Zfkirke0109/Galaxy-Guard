@@ -215,8 +215,8 @@
     <string name="apps_ready">Checks the APK files of the apps installed for this user that this app can see. The check runs on this phone only.</string>
     <!-- The prominent disclosure that Google Play requires before an app reads the list of installed apps. -->
     <string name="apps_disclosure_title">Check installed apps?</string>
-    <string name="apps_disclosure_visible">To look for known malware, this app reads the list of apps installed for this user that Android lets it see. For each app it reads the version, the signing certificates, the permissions the app requests, the services and receivers it declares, and its APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone, and the rest with the rules that come with this app.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
-    <string name="apps_disclosure_all">To look for known malware, this app reads the list of every app installed for this user. For each app it reads the version, the signing certificates, the permissions the app requests, the services and receivers it declares, and its APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone, and the rest with the rules that come with this app.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
+    <string name="apps_disclosure_visible">To look for known malware, this app reads the list of apps installed for this user that Android lets it see. For each app it reads the version, the time of its last update, the signing certificates, the permissions the app requests, the services and receivers it declares, and its APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone, and the rest with the rules that come with this app. The update time only shows whether an app changed during the check.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
+    <string name="apps_disclosure_all">To look for known malware, this app reads the list of every app installed for this user. For each app it reads the version, the time of its last update, the signing certificates, the permissions the app requests, the services and receivers it declares, and its APK files. It compares the SHA-256 digest of each APK file with the indicator data on this phone, and the rest with the rules that come with this app. The update time only shows whether an app changed during the check.\n\nThe check runs only on this phone, and only when you start it. This app does not save, upload or share the list of apps or the results.</string>
     <string name="apps_disclosure_allow">Allow and check</string>
     <string name="apps_disclosure_decline">Not now</string>
     <string name="apps_listing">Listing installed apps…</string>
@@ -287,6 +287,10 @@
     <string name="stale_data">Scans still use the data as of %1$s.</string>
     <string name="update_now">Update now</string>
     <string name="unmetered_only">Only check on unmetered networks, such as Wi-Fi</string>
+    <string name="about_heading">About this app</string>
+    <!-- Issue 14.3: each button opens the document of that name, which the build packs from the repository. -->
+    <string name="licenses">Third-party licenses</string>
+    <string name="privacy_policy">Privacy policy</string>
     <string name="credit">Indicator data adapted from Julien Voisin and Tek for Échap and contributors. SHA-256 values were extracted, normalized and indexed. CC BY 4.0.\nhttps://github.com/AssoEchap/stalkerware-indicators\nhttps://creativecommons.org/licenses/by/4.0/</string>
     <!-- Issue 11.3: the details screen, App Info, and the false-positive report, which is shared only by the user. -->
     <string name="details_file">File details</string>

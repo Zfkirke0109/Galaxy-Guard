@@ -147,7 +147,9 @@ class DocumentScanTest {
         val report = awaitReport(model) { it.coverage == Coverage.COMPLETE }
         var state: ScreenState? = null
         onMain { state = model.state.value }
-        val apk = ((state as ScreenState.Done).apk as ApkCheck.Inspected).inspection as ApkInspection.Checked
+        val inspection = ((state as ScreenState.Done).apk as ApkCheck.Inspected).inspection
+        assertTrue("the signature check ended as $inspection", inspection is ApkInspection.Checked)
+        val apk = inspection as ApkInspection.Checked
         assertEquals(installed.signers, apk.identity)
         assertEquals(context.packageName, apk.packageName)
         assertEquals(installed.versionCode, apk.versionCode)

@@ -1,0 +1,37 @@
+name: Known vulnerabilities
+# Issue 14.7. New advisories appear without a commit here, so this runs every week, and whenever a pinned dependency or
+# an answer changes. tools/osv_scan.py says what it sends and what makes it fail.
+on:
+  schedule:
+    - cron: '52 13 * * 2'
+  workflow_dispatch:
+  push:
+    paths:
+      - buildscript-gradle.lockfile
+      - app/gradle.lockfile
+      - engine/gradle.lockfile
+      - update/gradle.lockfile
+      - native/tuf-bridge/Cargo.lock
+      - publisher/release/requirements.txt
+      - third_party/advisories.json
+  pull_request:
+    paths:
+      - buildscript-gradle.lockfile
+      - app/gradle.lockfile
+      - engine/gradle.lockfile
+      - update/gradle.lockfile
+      - native/tuf-bridge/Cargo.lock
+      - publisher/release/requirements.txt
+      - third_party/advisories.json
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Ask OSV about every pinned dependency
+        run: python3 tools/osv_scan.py

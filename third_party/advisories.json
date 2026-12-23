@@ -1,0 +1,89 @@
+{
+  "schema": "ats-advisories-v1",
+  "answers": [
+    {
+      "id": "GHSA-r937-wjx7-w2jp",
+      "package": "Maven:org.jetbrains.kotlin:kotlin-gradle-plugin",
+      "reason": "Someone who can write to a Kotlin build cache can run code in the build. Nothing here uses a shared or remote cache. The Android Gradle plugin brings this version; an update of the plugin may bring a fixed one.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:com.google.guava:guava",
+      "reason": "The Android Gradle plugin, lint or the runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:io.netty:netty-codec",
+      "reason": "The Android Gradle plugin's runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:io.netty:netty-codec-http",
+      "reason": "The Android Gradle plugin's runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:io.netty:netty-codec-http2",
+      "reason": "The Android Gradle plugin's runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:io.netty:netty-common",
+      "reason": "The Android Gradle plugin's runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:io.netty:netty-handler",
+      "reason": "The Android Gradle plugin's runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:io.netty:netty-handler-proxy",
+      "reason": "The Android Gradle plugin's runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:org.apache.commons:commons-lang3",
+      "reason": "The Android Gradle plugin, lint or the runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:org.apache.httpcomponents:httpclient",
+      "reason": "The Android Gradle plugin, lint or the runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:org.bitbucket.b_c:jose4j",
+      "reason": "The Android Gradle plugin brings it for its own work on this repository's files. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:org.bouncycastle:bcpkix-jdk18on",
+      "reason": "The Android Gradle plugin, lint or the runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:org.bouncycastle:bcprov-jdk18on",
+      "reason": "The Android Gradle plugin, lint or the runner for connected tests brings it. It is not in the app.",
+      "expires": "2027-06-30"
+    },
+    {
+      "id": "*",
+      "package": "Maven:org.jdom:jdom2",
+      "reason": "The Android Gradle plugin brings it for its own work on this repository's files. It is not in the app.",
+      "expires": "2027-06-30"
+    }
+  ]
+}

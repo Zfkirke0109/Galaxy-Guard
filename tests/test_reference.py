@@ -719,13 +719,61 @@ class ProjectTests(unittest.TestCase):
         # A tag can be moved to other code; a commit cannot. The comment names the release that the commit was.
         import re
         workflows = sorted((ROOT / ".github/workflows").iterdir())
-        self.assertEqual(["android.yml", "daily-candidate.yml"], [path.name for path in workflows])
+        self.assertEqual(["android.yml", "daily-candidate.yml", "dependency-scan.yml", "release-candidate.yml"], [path.name for path in workflows])
         for path in workflows:
             text = path.read_text(encoding="utf-8")
             used = re.findall(r"^\s*(?:-\s+)?uses:\s*(.*)$", text, re.M)
             self.assertEqual(text.count("uses:"), len(used), path.name)
             for action in used:
                 self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # \S", path.name)
+
+    def test_no_workflow_holds_a_secret_or_may_write(self):
+        # Signing keys, the production feed and publication are the maintainer's: CI reads the repository and keeps
+        # what it made as an artifact. A checkout leaves no token behind for the steps after it.
+        for path in sorted((ROOT / ".github/workflows").iterdir()):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path.name):
+                self.assertEqual(1, text.count("permissions:"))
+                self.assertIn("\npermissions:\n  contents: read\n", text)
+                for word in ("secrets.", "secrets:", "github.token", "GITHUB_TOKEN", ": write", "write-all", "pull_request_target", "gh release", "apksigner sign", "environment:"):
+                    self.assertNotIn(word, text)
+                self.assertEqual(text.count("actions/checkout@"), text.count("persist-credentials: false"))
+
+    def test_a_release_candidate_is_built_twice_and_compared(self):
+        # Issue 14.7: only by hand, on two machines and at two paths, so that nothing but the commit can decide the
+        # bytes. The third job checks what the two built against the release contract, for both channels.
+        import re
+        workflow = (ROOT / ".github/workflows/release-candidate.yml").read_text(encoding="utf-8")
+        self.assertIn("\non: workflow_dispatch\n", workflow)
+        build, compare = workflow.split("\n  compare:\n")
+        paths = re.findall(r"^          - \{ build: (\w+), path: (\S+), zone: (\S+) \}$", build, re.M)
+        self.assertEqual(["first", "second"], [name for name, _, _ in paths])
+        for differing in zip(*paths):
+            self.assertEqual(2, len(set(differing)), differing)
+        self.assertNotEqual(*(len(path) for _, path, _ in paths))
+        self.assertIn("          path: ${{ matrix.path }}\n", build)
+        self.assertIn("        working-directory: ${{ matrix.path }}\n", build)
+        self.assertIn("          TZ: ${{ matrix.zone }}\n", build)
+        self.assertIn("        run: bash gradlew --no-daemon --no-build-cache :app:assembleBaseRelease :app:assembleInventoryRelease\n", build)
+        self.assertNotIn("cache", build.replace("--no-build-cache", ""), "neither build takes anything from an earlier one")
+        self.assertTrue(compare.startswith("    needs: build\n"))
+        for channel in ("base", "inventory"):
+            name = f"app-{channel}-release-unsigned.apk"
+            self.assertIn(f"python3 tools/check_release_apk.py --channel {channel} --same-as builds/build-second/{name} builds/build-first/{name}\n", compare)
+        self.assertLess(compare.index("--channel inventory"), compare.index("actions/upload-artifact"), "only APKs that passed are kept")
+        self.assertIn("python3 tools/third_party.py --sbom candidate/bom.cdx.json ", compare)
+        self.assertIn("sha256sum", compare)
+        self.assertNotIn("continue-on-error", workflow)
+        self.assertNotIn("if:", workflow)
+
+    def test_known_vulnerabilities_are_asked_for_every_week_and_when_a_lock_changes(self):
+        import re
+        workflow = (ROOT / ".github/workflows/dependency-scan.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^    - cron: '\d+ \d+ \* \* [0-6]'$")
+        self.assertIn("\n        run: python3 tools/osv_scan.py\n", workflow)
+        from tools import osv_scan
+        for name in (*osv_scan.GRADLE_LOCKS, osv_scan.CARGO_LOCK, osv_scan.REQUIREMENTS, osv_scan.ANSWERS):
+            self.assertEqual(2, len(re.findall(rf"(?m)^      - {re.escape(name)}$", workflow)), name)
 
     def test_ci_runs_the_instrumented_suites_on_emulators(self):
         # Issue 13.6: the Android versions that docs/Android_and_Release.md names, and 16 KiB pages for the native
@@ -756,6 +804,10 @@ class ProjectTests(unittest.TestCase):
         # limit of its own.
         boot, *later = job[job.index("        id: boot\n"):].split("\n      - ")
         self.assertRegex(boot, r"\A        id: boot\n        timeout-minutes: \d+\n")
+        # The suites' screens open only on a phone that is awake and unlocked, and they run for minutes.
+        started = boot[boot.index("sys.boot_completed"):]
+        self.assertRegex(started, r'(?m)^          "\$ANDROID_HOME/platform-tools/adb" shell svc power stayon true$')
+        self.assertRegex(started, r'(?m)^          "\$ANDROID_HOME/platform-tools/adb" shell wm dismiss-keyguard$')
         for step in later:
             for line in step.splitlines():
                 if "platform-tools/adb" in line:
@@ -764,8 +816,6 @@ class ProjectTests(unittest.TestCase):
         upload = job[job.index("actions/upload-artifact") - 200:]
         self.assertIn("!cancelled()", upload.split("uses:")[0])
         self.assertIn("path: build/device-check", upload)
-        self.assertEqual(1, workflow.count("permissions:"), "no job has more than the workflow's read access")
-        self.assertIn("\npermissions:\n  contents: read\n", workflow)
 
     def test_ci_checks_the_test_apk_templates(self):
         # Issue 09.4: the identity tests sign copies of unsigned templates that aapt2 compiles from manifests. CI
@@ -789,7 +839,17 @@ class ProjectTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
         self.assertIn("--require-hashes --no-deps -r publisher/release/requirements.txt", workflow)
         self.assertIn("TUF_REFERENCE_REQUIRED=1", workflow)
-        self.assertIn("-m unittest tests.test_tuf_vectors", workflow)
+        self.assertRegex(workflow, r'(?m)^          TUF_REFERENCE_REQUIRED=1 "\$RUNNER_TEMP/tuf/bin/python" -m unittest tests\.test_tuf_vectors tests\.test_sign_feed tests\.test_withdrawal_drill -v$')
+
+    def test_ci_rehearses_the_withdrawal_of_a_wrong_record(self):
+        # Issue 14.6: with python-tuf, and after the step that builds what the app's half of the drill needs.
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        drill = workflow.index("""        run: '"$RUNNER_TEMP/tuf/bin/python" tools/withdrawal_drill.py --work "$RUNNER_TEMP/drill"'\n""")
+        self.assertLess(workflow.index("publisher/release/requirements.txt"), drill)
+        self.assertLess(workflow.index(":app:testDebugUnitTest"), drill)
+        # Its own Gradle run finds the JDK 21 of GitHub's runners as the one before it does: through gradle.properties.
+        self.assertIn("\norg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64\n", (ROOT / "gradle.properties").read_text(encoding="utf-8"))
+        self.assertNotIn("installations.fromEnv", workflow)
 
     def test_ci_runs_the_tuf_conformance_suite(self):
         # The upstream suite drives the bridge through ConformanceClient; its listed expected failures are strict.
@@ -811,7 +871,6 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn("| tee", workflow)
         upload = workflow[workflow.index("actions/upload-artifact") - 200:]
         self.assertIn("!cancelled()", upload.split("uses:")[0])
-        self.assertIn("permissions:\n  contents: read\n", workflow)
 
     def test_engine_suites_registered(self):
         # Gradle's JUnit task is disabled for :engine; every suite must run through EngineSelfTest.

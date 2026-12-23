@@ -6,10 +6,10 @@ import java.net.URI
 import java.net.URISyntaxException
 
 /**
- * Where this build's signed updates come from (issue 07). The build adds both files when it is given
- * `-PupdateRepository` and `-PupdateRoot`; without them it has no update path, schedules nothing and scans with the
- * bundled data. [root] is the TUF root.json the app trusts first. [repositoryUrl] is the https directory that holds
- * `metadata/` and `targets/`.
+ * Where this build's signed updates come from (issue 07). The build adds both files when it has the properties
+ * `updateRepository` and `updateRoot`, as app/build.gradle.kts says; without them the app has no update path, schedules
+ * nothing and scans with the bundled data. [root] is the TUF root.json the app trusts first. [repositoryUrl] is the
+ * https directory that holds `metadata/` and `targets/`.
  */
 class UpdateConfig private constructor(val root: ByteArray, val repositoryUrl: String) {
     companion object {

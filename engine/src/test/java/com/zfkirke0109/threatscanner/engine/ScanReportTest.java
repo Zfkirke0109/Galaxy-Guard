@@ -139,6 +139,29 @@ public final class ScanReportTest {
             "with the same hash code");
     }
 
+    /**
+     * Issue 14.6: a source that withdrew its record of a file no longer lists it. The file has no match, and the report
+     * says that a record was withdrawn, so that whoever saw the match knows why it is gone.
+     */
+    public static void testAWithdrawnRecordIsSaidButNotCounted() throws Exception {
+        DocumentScan.Lookup withdrawn = digest -> DocumentScan.LookupResult.withdrawn(DB);
+        Set<Decision.Flag> said = Set.of(Decision.Flag.WITHDRAWN);
+        ScanReport cleared = DocumentScan.run(text("abc"), withdrawn, () -> false, 3);
+        equal(Verdict.NO_KNOWN_MATCH, cleared.verdict, "a withdrawn record is no match");
+        equal(List.of(), cleared.evidence, "nor evidence");
+        equal(said, cleared.flags, "but the report says that it was withdrawn");
+        equal(DB, cleared.database, "and names the data that withdrew it");
+
+        ScanReport rule = DocumentScan.run(text("abc"), withdrawn, rules(7, exactRule(ABC, "malware")), () -> false, 3);
+        equal(Verdict.REVIEW, rule.verdict, "another source's record of the same file stays");
+        that(rule.evidence.size() == 1 && rule.evidence.get(0).source.equals("lab"), "and is the only evidence");
+        equal(said, rule.flags, "beside the withdrawn one");
+
+        ScanReport marker = DocumentScan.run(text(MARKER_TEXT), withdrawn, () -> false, 1024);
+        equal(Verdict.SELF_TEST, marker.verdict, "a withdrawn listing of the test marker is no disagreement");
+        equal(said, marker.flags, "only a withdrawal");
+    }
+
     /** Every source ID the evidence store accepts names its evidence, underscores included. */
     public static void testASourceTheStoreAcceptsGetsItsVerdict() throws Exception {
         DatabaseIdentity db = new DatabaseIdentity("lab_feed.v2", "r1", "2026-10-20T19:19:33Z", 1, 2);
@@ -149,14 +172,14 @@ public final class ScanReportTest {
         equal(db, report.database, "and the report names its database");
     }
 
-    /** A database whose name is not a plain source ID stamps no verdict, listed or not: it fails closed. */
+    /** A database whose name is not a plain source ID stamps no verdict, whatever it answers: it fails closed. */
     public static void testADatabaseThatCannotNameItselfGivesNoVerdict() throws Exception {
         for (String name : List.of("", "Echap", "echap feed", "echap\nfeed", "echap\u202e", "-echap", "e".repeat(65))) {
             DatabaseIdentity db = new DatabaseIdentity(name, "r1", "2026-10-20T19:19:33Z", 1, 1);
-            for (boolean listed : new boolean[] {true, false}) {
-                ScanReport report =
-                    DocumentScan.run(text("abc"), digest -> new DocumentScan.LookupResult(listed, db), () -> false, 3);
-                String label = "source " + name.length() + " chars, listed " + listed;
+            for (DocumentScan.LookupResult answer : List.of(new DocumentScan.LookupResult(true, db),
+                    new DocumentScan.LookupResult(false, db), DocumentScan.LookupResult.withdrawn(db))) {
+                ScanReport report = DocumentScan.run(text("abc"), digest -> answer, () -> false, 3);
+                String label = "source " + name.length() + " chars, listed " + answer.listed + ", withdrawn " + answer.withdrawn;
                 equal(Reason.DATABASE_UNAVAILABLE, report.reason, "no usable database: " + label);
                 equal(Verdict.NONE, report.verdict, "no verdict: " + label);
                 equal(null, report.sha256, "no digest without a verdict: " + label);

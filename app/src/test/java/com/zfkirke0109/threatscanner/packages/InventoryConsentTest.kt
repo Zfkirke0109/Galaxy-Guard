@@ -28,13 +28,16 @@ class InventoryConsentTest {
     }
 
     /**
-     * Issue 10.5: the notice now names the signing certificates, permissions and declared services and receivers that a
-     * check reads. A user who accepted the first notice, which named only versions and APK files, is asked again.
+     * Whoever accepted an earlier notice is asked again. The first named only versions and APK files. The second (issue
+     * 10.5) added the signing certificates, permissions and declared services and receivers. The current one (issue 14.8)
+     * also names the time of each app's last update.
      */
     @Test
-    fun consentToTheFirstNoticeDoesNotCoverTheCurrentOne() {
+    fun consentToAnEarlierNoticeDoesNotCoverTheCurrentOne() {
         val app = RuntimeEnvironment.getApplication()
-        app.getSharedPreferences("inventory", Context.MODE_PRIVATE).edit().putInt("notice_accepted", 1).commit()
-        assertFalse(InventoryConsent.of(app).given)
+        for (earlier in 1..2) {
+            app.getSharedPreferences("inventory", Context.MODE_PRIVATE).edit().putInt("notice_accepted", earlier).commit()
+            assertFalse("notice $earlier", InventoryConsent.of(app).given)
+        }
     }
 }

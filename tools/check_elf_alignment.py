@@ -17,7 +17,10 @@ MACHINES = {3: "x86", 40: "arm", 62: "x86_64", 183: "aarch64"}
 
 
 def check(path):
-    data = Path(path).read_bytes()
+    return check_bytes(Path(path).read_bytes(), path)
+
+
+def check_bytes(data, path):
     if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
         raise ValueError(f"{path} is not a little-endian ELF64 file")
     machine = struct.unpack_from("<H", data, 18)[0]

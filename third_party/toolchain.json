@@ -1,0 +1,276 @@
+{
+  "schema": "ats-third-party-toolchain-v1",
+  "components": [
+    {
+      "purl": "pkg:generic/rust-std@1.97.0",
+      "name": "Rust standard library",
+      "version": "1.97.0",
+      "supplier": "The Rust Project",
+      "sha256": null,
+      "license": "(MIT OR Apache-2.0) AND Unicode-3.0 AND MIT AND Apache-2.0 WITH LLVM-exception",
+      "texts": [
+        "f5062c9a188d81df",
+        "ab6eec6caf0fa577",
+        "3823dda7cf046602"
+      ],
+      "depends_on": [
+        "pkg:cargo/addr2line@0.25.1",
+        "pkg:cargo/cfg-if@1.0.4",
+        "pkg:cargo/hashbrown@0.17.1",
+        "pkg:cargo/libc@0.2.185",
+        "pkg:cargo/miniz_oxide@0.8.9",
+        "pkg:cargo/object@0.37.3",
+        "pkg:cargo/rustc-demangle@0.1.27"
+      ],
+      "direct": true,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://github.com/rust-lang/rust/blob/1.97.0/library/std/Cargo.toml",
+        "https://github.com/rust-lang/rust/blob/1.97.0/library/Cargo.lock",
+        "https://github.com/rust-lang/rust/blob/1.97.0/library/compiler-builtins/LICENSE.txt",
+        "https://github.com/rust-lang/rust/blob/1.97.0/library/compiler-builtins/libm/LICENSE.txt",
+        "share/doc/rust/COPYRIGHT-library.html and licenses/Unicode-3.0.txt in the installed toolchain"
+      ]
+    },
+    {
+      "purl": "pkg:generic/android-ndk@28.2.13676358",
+      "name": "Android NDK runtime objects",
+      "version": "28.2.13676358",
+      "supplier": "The Android Open Source Project",
+      "sha256": null,
+      "license": "Apache-2.0 WITH LLVM-exception AND BSD-2-Clause",
+      "texts": [
+        "e34c58338bd89d43",
+        "b92d9e823b1f17ec"
+      ],
+      "depends_on": [],
+      "direct": true,
+      "pinned_by": {
+        "file": "app/build.gradle.kts",
+        "line": "ndkVersion = \"28.2.13676358\""
+      },
+      "read_from": [
+        "https://android.googlesource.com/toolchain/llvm-project/+/97a699bf4812a18fb657c2779f5296a4ab2694d2/libunwind/LICENSE.TXT",
+        "https://android.googlesource.com/platform/bionic/+/refs/tags/android-15.0.0_r1/libc/arch-common/bionic/crtbegin_so.c",
+        "https://android.googlesource.com/platform/bionic/+/refs/tags/android-15.0.0_r1/libc/arch-common/bionic/crtend_so.S",
+        "https://android.googlesource.com/platform/bionic/+/refs/tags/android-15.0.0_r1/libc/arch-common/bionic/crtbrand.S"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/addr2line@0.25.1",
+      "name": "addr2line",
+      "version": "0.25.1",
+      "supplier": "crates.io",
+      "authors": [],
+      "sha256": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+      "license": "Apache-2.0 OR MIT",
+      "texts": [],
+      "depends_on": [
+        "pkg:cargo/gimli@0.32.3"
+      ],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/addr2line/addr2line-0.25.1.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/adler2@2.0.1",
+      "name": "adler2",
+      "version": "2.0.1",
+      "supplier": "crates.io",
+      "authors": [
+        "Jonas Schievink",
+        "oyvindln"
+      ],
+      "sha256": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+      "license": "0BSD OR MIT OR Apache-2.0",
+      "texts": [],
+      "depends_on": [],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/adler2/adler2-2.0.1.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/cfg-if@1.0.4",
+      "name": "cfg-if",
+      "version": "1.0.4",
+      "supplier": "crates.io",
+      "authors": [
+        "Alex Crichton"
+      ],
+      "sha256": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+      "license": "MIT OR Apache-2.0",
+      "texts": [],
+      "depends_on": [],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/cfg-if/cfg-if-1.0.4.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/gimli@0.32.3",
+      "name": "gimli",
+      "version": "0.32.3",
+      "supplier": "crates.io",
+      "authors": [],
+      "sha256": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+      "license": "MIT OR Apache-2.0",
+      "texts": [],
+      "depends_on": [],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/gimli/gimli-0.32.3.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/hashbrown@0.17.1",
+      "name": "hashbrown",
+      "version": "0.17.1",
+      "supplier": "crates.io",
+      "authors": [],
+      "sha256": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+      "license": "MIT OR Apache-2.0",
+      "texts": [],
+      "depends_on": [],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/hashbrown/hashbrown-0.17.1.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/libc@0.2.185",
+      "name": "libc",
+      "version": "0.2.185",
+      "supplier": "crates.io",
+      "authors": [
+        "The Rust Project Developers"
+      ],
+      "sha256": "52ff2c0fe9bc6cb6b14a0592c2ff4fa9ceb83eea9db979b0487cd054946a2b8f",
+      "license": "MIT OR Apache-2.0",
+      "texts": [],
+      "depends_on": [],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/libc/libc-0.2.185.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/memchr@2.7.6",
+      "name": "memchr",
+      "version": "2.7.6",
+      "supplier": "crates.io",
+      "authors": [
+        "Andrew Gallant",
+        "bluss"
+      ],
+      "sha256": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+      "license": "Unlicense OR MIT",
+      "texts": [
+        "0f96a83840e146e4"
+      ],
+      "depends_on": [],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/memchr/memchr-2.7.6.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/miniz_oxide@0.8.9",
+      "name": "miniz_oxide",
+      "version": "0.8.9",
+      "supplier": "crates.io",
+      "authors": [
+        "Frommi",
+        "oyvindln"
+      ],
+      "sha256": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+      "license": "MIT OR Zlib OR Apache-2.0",
+      "texts": [],
+      "depends_on": [
+        "pkg:cargo/adler2@2.0.1"
+      ],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/miniz_oxide/miniz_oxide-0.8.9.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/object@0.37.3",
+      "name": "object",
+      "version": "0.37.3",
+      "supplier": "crates.io",
+      "authors": [],
+      "sha256": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+      "license": "Apache-2.0 OR MIT",
+      "texts": [],
+      "depends_on": [
+        "pkg:cargo/memchr@2.7.6"
+      ],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/object/object-0.37.3.crate"
+      ]
+    },
+    {
+      "purl": "pkg:cargo/rustc-demangle@0.1.27",
+      "name": "rustc-demangle",
+      "version": "0.1.27",
+      "supplier": "crates.io",
+      "authors": [
+        "Alex Crichton"
+      ],
+      "sha256": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+      "license": "MIT/Apache-2.0",
+      "texts": [],
+      "depends_on": [],
+      "direct": false,
+      "pinned_by": {
+        "file": "native/tuf-bridge/rust-toolchain.toml",
+        "line": "channel = \"1.97.0\""
+      },
+      "read_from": [
+        "https://static.crates.io/crates/rustc-demangle/rustc-demangle-0.1.27.crate"
+      ]
+    }
+  ]
+}

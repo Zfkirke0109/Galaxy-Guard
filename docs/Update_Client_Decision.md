@@ -141,7 +141,7 @@ A rebuild with the same flags from another directory, with a new target director
 
 Two clean debug builds with the libraries gave the same APK, 13,917,756 bytes. A clean build with `-PtufBridge=off` is 7,888,339 bytes. The libraries therefore add 6,029,417 bytes, 16,505 bytes more than their combined size.
 
-`TufBridgeOnDeviceTest` loads the packaged library on a device, reads an empty datastore and checks that a plain-http repository fails as `invalid_argument`. It is built, but it has not run.
+`TufBridgeOnDeviceTest` loads the packaged library on a device, reads an empty datastore and checks that a plain-http repository fails as `invalid_argument`. On 2026-12-23 it passed on Android 9 (API 28) and Android 17 (API 37) emulators, with the x86_64 library.
 
 ## The app's client (issue 06)
 
@@ -218,7 +218,7 @@ All are permissive, but several require their notices in the distributed app: aw
 
 ## Open items
 
-- **API 28 and API 37 runs.** These are blocked: the emulator has no KVM, and no device is connected. The acceptance criterion "repeat after restart and on API 28/37" is met on the host only. `TufBridgeOnDeviceTest` is ready for a device.
+- **API 28 and API 37 runs.** `TufBridgeOnDeviceTest` has passed on emulators of both (above). It loads the library and calls it, but it refreshes nothing. A whole signed refresh, and the repeat after a restart, have run on the host only: on a device they need an update server that it reaches over HTTPS. The arm64-v8a library has not run at all, and needs a phone.
 - **Clock recovery (issue 07).** A backward clock defers an update as `Deferred(CLOCK)`, so issue 07 can show an actionable message. A clock that once jumped forward still blocks updates until real time catches up, so recovery needs a design.
 - **Production trust (issue 14).** No production root, keys or repository URL exist. Creating them, and the signing service, are maintainer decisions.
 - **Closed in issue 06.** Each of these is done:

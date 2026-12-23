@@ -83,6 +83,22 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
+// Issue 14.1: the platform jar that Robolectric runs the JVM tests on, Android 17's in Robolectric 4.18.1. Left to
+// itself, Robolectric downloads it outside Gradle. As a dependency it is locked and checked like every other file.
+val robolectricAndroid = configurations.create("robolectricAndroid") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies { robolectricAndroid("org.robolectric:android-all-instrumented:17-robolectric-16653203-i7") }
+
+/** Gives Robolectric the locked platform jar, and keeps it from downloading one. */
+abstract class RobolectricAndroid : CommandLineArgumentProvider {
+    @get:Classpath
+    abstract val android: ConfigurableFileCollection
+
+    override fun asArguments() = listOf("-Drobolectric.offline=true", "-Drobolectric.dependency.dir=" + android.singleFile.parent)
+}
+
 // Robolectric runs the JVM tests on the Android 17 platform jar, which is Java 21 bytecode (class file version 65).
 // The build keeps its own JDK; only the test JVM needs 21.
 val testLauncher = extensions.getByType<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
@@ -96,6 +112,9 @@ tasks.withType<Test>().configureEach {
     inputs.file(tufBridge)
     inputs.dir(feedFixtures)
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dtuf.bridge.library=" + tufBridge.asFile.absolutePath) })
+    jvmArgumentProviders.add(objects.newInstance<RobolectricAndroid>().apply { android.from(robolectricAndroid) })
+    // Issue 14.6: tools/withdrawal_drill.py runs the client's half of the drill on a feed that it has just signed.
+    providers.gradleProperty("withdrawalDrill").orNull?.let { systemProperty("withdrawal.drill", it) }
 }
 
 // Issue 08.3: with flavors, AGP names these tasks per channel. Each name below runs its task for every channel, so
@@ -189,7 +208,7 @@ if (providers.gradleProperty("tufBridge").orNull != "off") {
     val tufBridgeAndroid = tasks.register<TufBridgeAndroid>("tufBridgeAndroid") {
         description = "Cross-builds the TUF bridge for each packaged ABI and checks its page alignment."
         this.crate.set(crate)
-        sources.from(crate.file("Cargo.toml"), crate.file("Cargo.lock"), crate.file("build.rs"), crate.dir("src"))
+        sources.from(crate.file("Cargo.toml"), crate.file("Cargo.lock"), crate.file("rust-toolchain.toml"), crate.file("build.rs"), crate.dir("src"))
         ndk.set(androidComponents.sdkComponents.ndkDirectory)
         ndkVersion.set(android.ndkVersion)
         minSdk.set(android.defaultConfig.minSdk!!)
@@ -202,13 +221,22 @@ if (providers.gradleProperty("tufBridge").orNull != "off") {
 }
 
 /**
- * Issue 10.4: the project's rule set, rules/rules.json, as rules/rules.json in the app's assets, where BundledRules
- * reads it. The engine's tests and tools/check_rules.py check the same file.
+ * Files of the repository that the app's assets hold unchanged: the project's rule set (issue 10.4), where BundledRules
+ * reads it and which the engine's tests and tools/check_rules.py check, and the third-party licenses and the privacy
+ * policy (issue 14.3), which NoticesActivity shows.
  */
-abstract class RuleSetAssets : DefaultTask() {
+abstract class RepositoryAssets : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val ruleSet: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val notices: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val privacyPolicy: RegularFileProperty
 
     @get:OutputDirectory
     abstract val assets: DirectoryProperty
@@ -218,23 +246,28 @@ abstract class RuleSetAssets : DefaultTask() {
         val out = assets.get().asFile
         out.deleteRecursively()
         ruleSet.get().asFile.copyTo(out.resolve("rules/rules.json"))
+        notices.get().asFile.copyTo(out.resolve("notices/NOTICES.txt"))
+        privacyPolicy.get().asFile.copyTo(out.resolve("notices/PRIVACY.txt"))
     }
 }
 
-val ruleSetAssets = tasks.register<RuleSetAssets>("ruleSetAssets") {
-    description = "Adds the project's rule set to the app's assets."
+val repositoryAssets = tasks.register<RepositoryAssets>("repositoryAssets") {
+    description = "Adds the project's rule set, the third-party licenses and the privacy policy to the app's assets."
     ruleSet.set(rootProject.file("rules/rules.json"))
-    assets.set(layout.buildDirectory.dir("generated/ruleSet/assets"))
+    notices.set(rootProject.file("third_party/NOTICES.txt"))
+    privacyPolicy.set(rootProject.file("docs/Privacy_Policy.md"))
+    assets.set(layout.buildDirectory.dir("generated/repository/assets"))
 }
 androidComponents.onVariants { variant ->
-    variant.sources.assets?.addGeneratedSourceDirectory(ruleSetAssets, RuleSetAssets::assets)
+    variant.sources.assets?.addGeneratedSourceDirectory(repositoryAssets, RepositoryAssets::assets)
 }
 
 /**
- * Issue 07: the update path. -PupdateRepository=<https directory URL> and -PupdateRoot=<root.json> put
+ * Issue 07: the update path. The properties updateRepository, an https directory URL, and updateRoot, a root.json, put
  * update/repository.txt and update/root.json in the app's assets, where UpdateConfig reads them. Without both, the
- * app has no update path and scans with the bundled data. The production host and root keys are the maintainer's;
- * the repository's own tests run without them.
+ * app has no update path and scans with the bundled data. The production host and root keys are the maintainer's, and a
+ * release names them in gradle.properties (docs/Release_Checklist.md). A debug build takes them only from Gradle's
+ * command line, because the repository's own tests run on debug builds, and without an update path.
  */
 abstract class UpdateConfigAssets : DefaultTask() {
     @get:Input
@@ -251,7 +284,7 @@ abstract class UpdateConfigAssets : DefaultTask() {
     fun write() {
         val rootFile = root.get().asFile
         val signed = (groovy.json.JsonSlurper().parse(rootFile) as? Map<*, *>)?.get("signed") as? Map<*, *>
-        if (signed?.get("_type") != "root") throw GradleException("-PupdateRoot must be a TUF root.json: $rootFile")
+        if (signed?.get("_type") != "root") throw GradleException("updateRoot must be a TUF root.json: $rootFile")
         val out = assets.get().asFile
         out.deleteRecursively()
         val dir = out.resolve("update").apply { mkdirs() }
@@ -264,7 +297,7 @@ val updateRepository = providers.gradleProperty("updateRepository").orNull
 val updateRoot = providers.gradleProperty("updateRoot").orNull
 if (updateRepository != null || updateRoot != null) {
     if (updateRepository == null || updateRoot == null) {
-        throw GradleException("An update path needs both -PupdateRepository and -PupdateRoot")
+        throw GradleException("An update path needs both updateRepository and updateRoot")
     }
     if (providers.gradleProperty("tufBridge").orNull == "off") {
         throw GradleException("An update path needs the TUF bridge: remove -PtufBridge=off")
@@ -274,7 +307,7 @@ if (updateRepository != null || updateRoot != null) {
     if (url == null || url.scheme != "https" || url.host.isNullOrEmpty() || url.rawUserInfo != null ||
         url.rawQuery != null || url.rawFragment != null || !url.rawPath.orEmpty().endsWith("/")
     ) {
-        throw GradleException("-PupdateRepository must be an https URL that ends in /, without credentials, query or fragment")
+        throw GradleException("updateRepository must be an https URL that ends in /, without credentials, query or fragment")
     }
     val updateConfigAssets = tasks.register<UpdateConfigAssets>("updateConfigAssets") {
         description = "Adds the update repository and the root it trusts first to the app's assets."
@@ -282,7 +315,10 @@ if (updateRepository != null || updateRoot != null) {
         root.set(File(updateRoot).let { if (it.isAbsolute) it else rootProject.file(updateRoot) })
         assets.set(layout.buildDirectory.dir("generated/updateConfig/assets"))
     }
+    val onCommandLine = "updateRepository" in gradle.startParameter.projectProperties
     androidComponents.onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(updateConfigAssets, UpdateConfigAssets::assets)
+        if (variant.buildType == "release" || onCommandLine) {
+            variant.sources.assets?.addGeneratedSourceDirectory(updateConfigAssets, UpdateConfigAssets::assets)
+        }
     }
 }

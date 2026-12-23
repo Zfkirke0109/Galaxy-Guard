@@ -1,0 +1,82 @@
+name: Release candidate
+# Issue 14.7: two machines build the same commit at different paths, and a third compares what they made and checks it
+# against the release contract. Nothing here signs or publishes: docs/Release_Checklist.md says what the maintainer does
+# with the result.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - { build: first, path: source, zone: UTC }
+          - { build: second, path: another/place/source, zone: Pacific/Kiritimati }
+    defaults:
+      run:
+        working-directory: ${{ matrix.path }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: ${{ matrix.path }}
+          persist-credentials: false
+      - name: Select runner JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Android SDK targets and the NDK for the TUF bridge
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"'
+      # rust-toolchain.toml there names the release and the packaged ABIs' targets.
+      - name: Install the pinned Rust toolchain
+        working-directory: ${{ matrix.path }}/native/tuf-bridge
+        run: rustup toolchain install
+      - name: Build both channels' unsigned release APKs
+        env:
+          TZ: ${{ matrix.zone }}
+        run: bash gradlew --no-daemon --no-build-cache :app:assembleBaseRelease :app:assembleInventoryRelease
+      - name: Put the two APKs side by side
+        run: |
+          mkdir "$RUNNER_TEMP/apks"
+          cp app/build/outputs/apk/*/release/app-*-release-unsigned.apk "$RUNNER_TEMP/apks/"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: build-${{ matrix.build }}
+          path: ${{ runner.temp }}/apks
+          if-no-files-found: error
+          retention-days: 1
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Without a name, every artifact of this run, each in a folder of its own name.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: builds
+      - name: Install the pinned build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Compare the two builds and check the release contract
+        run: |
+          python3 tools/check_release_apk.py --channel base --same-as builds/build-second/app-base-release-unsigned.apk builds/build-first/app-base-release-unsigned.apk
+          python3 tools/check_release_apk.py --channel inventory --same-as builds/build-second/app-inventory-release-unsigned.apk builds/build-first/app-inventory-release-unsigned.apk
+      - name: Write the bill of materials and the digests
+        run: |
+          mkdir candidate
+          cp builds/build-first/*.apk candidate/
+          version=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging candidate/app-base-release-unsigned.apk | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          time=$(TZ=UTC git show --no-patch --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)
+          python3 tools/third_party.py --sbom candidate/bom.cdx.json --app-version "$version" --commit "$GITHUB_SHA" --time "$time"
+          cd candidate
+          sha256sum ./* > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-candidate-unsigned
+          path: candidate
+          if-no-files-found: error

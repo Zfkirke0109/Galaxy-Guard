@@ -1,19 +1,31 @@
 package com.zfkirke0109.threatscanner.updates
 
 import android.content.Context
+import com.zfkirke0109.threatscanner.R
+import com.zfkirke0109.threatscanner.ReportText
+import com.zfkirke0109.threatscanner.data.BundledRules
 import com.zfkirke0109.threatscanner.data.BundledSeed
 import com.zfkirke0109.threatscanner.data.DeferReason
 import com.zfkirke0109.threatscanner.data.EvidenceStore
 import com.zfkirke0109.threatscanner.data.RejectReason
 import com.zfkirke0109.threatscanner.data.Snapshots.digest
+import com.zfkirke0109.threatscanner.data.StoreLookup
 import com.zfkirke0109.threatscanner.data.Withdrawal
+import com.zfkirke0109.threatscanner.engine.DigestScanner
+import com.zfkirke0109.threatscanner.engine.policy.Decision
+import com.zfkirke0109.threatscanner.engine.report.DocumentScan
+import com.zfkirke0109.threatscanner.engine.report.ScanReport
+import com.zfkirke0109.threatscanner.engine.report.Verdict
 import com.zfkirke0109.threatscanner.update.TufBridge
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -113,8 +125,70 @@ class SignedUpdateRoundTripTest {
         assertEquals(2L, store.active()!!.generation)
     }
 
-    private fun repository(fetcher: TufBridge.Fetcher = HttpsFetcher(server.baseUrl, server.sockets)) =
-        TufTrustedRepository(FIXTURES.resolve("trusted_root.json").readBytes(), datastore, server.baseUrl, fetcher)
+    /**
+     * Issue 14.6, the client's half of the withdrawal drill. A file matches because a signed generation lists it. A
+     * higher signed generation withdraws that record: the file no longer matches, and the result says why. Then the
+     * generation with the mistake is offered again, signed anew, and is refused. tools/withdrawal_drill.py runs this on
+     * a feed that it has just signed, made from the data the app ships, and keeps the record; any other run uses the
+     * fixtures.
+     */
+    @Test
+    fun aWithdrawnRecordNoLongerMatchesAndDoesNotComeBack() {
+        val drill = System.getProperty("withdrawal.drill")?.let(::File)
+        val feed = drill ?: FIXTURES
+        val (mistake, correction, again) = if (drill == null) listOf("b", "c", "older") else listOf("mistake", "correction", "again")
+        val file = drill?.resolve("canary.txt") ?: tmp.newFile().apply { writeText("synthetic record 3") }
+        val index = JSONObject(feed.resolve("index.json").readText()).getJSONArray("steps")
+        val steps = List(index.length(), index::getJSONObject).associateBy { it.getString("name") }
+        val updates = UpdateRepository(store, repository(root = feed.resolve("trusted_root.json")))
+        val rules = BundledRules.read(context.assets)
+        val record = JSONArray()
+
+        fun check(step: String): Pair<UpdateResult, ScanReport> {
+            server.serve(feed.resolve(steps.getValue(step).getString("repository")))
+            val started = System.nanoTime()
+            val update = updates.update()
+            val updated = System.nanoTime()
+            val report = DocumentScan.run(file::inputStream, StoreLookup { store }, rules, { false }, DigestScanner.MAX_BYTES)
+            val scanned = System.nanoTime()
+            record.put(
+                JSONObject().put("step", step).put("update", update.toString()).put("update_ms", (updated - started) / 1_000_000)
+                    .put("generation", report.database.generation).put("verdict", report.verdict.name)
+                    .put("flags", JSONArray(report.flags.map { it.name })).put("scan_ms", (scanned - updated) / 1_000_000),
+            )
+            return update to report
+        }
+
+        val before = DocumentScan.run(file::inputStream, StoreLookup { store }, rules, { false }, DigestScanner.MAX_BYTES)
+        assertEquals("the shipped data does not list it", Verdict.NO_KNOWN_MATCH to emptySet<Decision.Flag>(), before.verdict to before.flags)
+
+        val listed = steps.getValue(mistake).getLong("generation")
+        val (installed, match) = check(mistake)
+        assertEquals(listed, (installed as UpdateResult.Activated).generation)
+        assertEquals(Verdict.REVIEW to emptySet<Decision.Flag>(), match.verdict to match.flags)
+        assertEquals(listed, match.database.generation)
+        val said = context.getString(R.string.flag_withdrawn)
+        assertFalse(said in ReportText.render(context, match))
+
+        val withdrawn = steps.getValue(correction).getLong("generation")
+        assertTrue("$withdrawn is a correction of $listed", withdrawn > listed)
+        val (corrected, cleared) = check(correction)
+        assertEquals(withdrawn, (corrected as UpdateResult.Activated).generation)
+        assertEquals(Verdict.NO_KNOWN_MATCH to setOf(Decision.Flag.WITHDRAWN), cleared.verdict to cleared.flags)
+        assertEquals(match.sha256 to withdrawn, cleared.sha256 to cleared.database.generation)
+        assertTrue(said in ReportText.render(context, cleared))
+
+        assertEquals(listed, steps.getValue(again).getLong("generation"))
+        val (refused, still) = check(again)
+        assertEquals(UpdateResult.Rejected(RejectReason.STALE), refused)
+        assertEquals(cleared, still)
+        drill?.resolve("client.json")?.writeText(record.toString(2))
+    }
+
+    private fun repository(
+        fetcher: TufBridge.Fetcher = HttpsFetcher(server.baseUrl, server.sockets),
+        root: File = FIXTURES.resolve("trusted_root.json"),
+    ) = TufTrustedRepository(root.readBytes(), datastore, server.baseUrl, fetcher)
 
     private fun step(updates: UpdateRepository, number: Int): UpdateResult {
         server.serve(FIXTURES.resolve("step-$number"))

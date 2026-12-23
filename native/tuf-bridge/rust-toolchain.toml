@@ -1,0 +1,6 @@
+# Issue 14.1: one exact release, because the compiler and its standard library end up in the APK. rustup installs it on
+# the first cargo command here. third_party/toolchain.json holds the licenses read for this release.
+[toolchain]
+channel = "1.97.0"
+targets = ["aarch64-linux-android", "x86_64-linux-android"]
+profile = "minimal"

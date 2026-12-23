@@ -7,6 +7,7 @@ import com.zfkirke0109.threatscanner.engine.policy.EvidencePolicy;
 import com.zfkirke0109.threatscanner.engine.policy.Kind;
 import com.zfkirke0109.threatscanner.engine.policy.Observation;
 import com.zfkirke0109.threatscanner.engine.policy.Subject;
+import com.zfkirke0109.threatscanner.engine.policy.Withdrawal;
 import com.zfkirke0109.threatscanner.engine.rules.Facts;
 import com.zfkirke0109.threatscanner.engine.rules.RuleSet;
 import java.io.FileNotFoundException;
@@ -41,15 +42,23 @@ public final class DocumentScan {
 
     public interface Lookup { LookupResult lookup(String sha256) throws Exception; }
 
+    /** What a database says about one file: it lists it, it once did and withdrew its record (issue 14.6), or neither. */
     public static final class LookupResult {
         public final boolean listed;
+        public final boolean withdrawn;
         public final DatabaseIdentity database;
 
-        public LookupResult(boolean listed, DatabaseIdentity database) {
+        public LookupResult(boolean listed, DatabaseIdentity database) { this(listed, false, database); }
+
+        private LookupResult(boolean listed, boolean withdrawn, DatabaseIdentity database) {
             if (database == null) throw new IllegalArgumentException("A lookup names its database");
             this.listed = listed;
+            this.withdrawn = withdrawn;
             this.database = database;
         }
+
+        /** The database's source withdrew its record of this file, so it does not list it. */
+        public static LookupResult withdrawn(DatabaseIdentity database) { return new LookupResult(false, true, database); }
     }
 
     private static final class Counting extends FilterInputStream {
@@ -77,15 +86,19 @@ public final class DocumentScan {
         public final String sha256;
         public final long bytesRead;
         public final DatabaseIdentity database;
-        /** The database's record of this file; null when it does not list it. */
+        /** The database's record of this file; null when it has none. */
         private final Observation listing;
+        /** What the database's source withdrew: that record, or nothing. */
+        private final Set<Withdrawal> withdrawals;
 
-        private Read(ScanReport stopped, String sha256, long bytesRead, DatabaseIdentity database, Observation listing) {
+        private Read(ScanReport stopped, String sha256, long bytesRead, DatabaseIdentity database, Observation listing,
+                     Set<Withdrawal> withdrawals) {
             this.stopped = stopped;
             this.sha256 = sha256;
             this.bytesRead = bytesRead;
             this.database = database;
             this.listing = listing;
+            this.withdrawals = withdrawals;
         }
 
         /**
@@ -99,12 +112,12 @@ public final class DocumentScan {
             if (DigestScanner.SELF_TEST.equals(sha256)) observations.add(SELF_TEST_MARKER);
             if (listing != null) observations.add(listing);
             if (rules != null) observations.addAll(rules.match(facts, now));
-            Decision decision = EvidencePolicy.decide(facts.subject, observations, Set.of(), List.of(), now);
+            Decision decision = EvidencePolicy.decide(facts.subject, observations, withdrawals, List.of(), now);
             return ScanReport.complete(decision.verdict, sha256, bytesRead, database, decision.reportEvidence(),
                 decision.flags, rules == null ? null : rules.revision);
         }
 
-        private static Read stopped(ScanReport report) { return new Read(report, null, 0, null, null); }
+        private static Read stopped(ScanReport report) { return new Read(report, null, 0, null, null, Set.of()); }
     }
 
     /** A whole-file scan checked against no rule set. */
@@ -169,7 +182,8 @@ public final class DocumentScan {
         } catch (IllegalArgumentException ex) {
             return Read.stopped(ScanReport.incomplete(Reason.DATABASE_UNAVAILABLE, bytes, null));
         }
-        return new Read(null, sha256, bytes, hit.database, hit.listed ? listing : null);
+        return new Read(null, sha256, bytes, hit.database, hit.listed || hit.withdrawn ? listing : null,
+            hit.withdrawn ? Set.of(new Withdrawal(listing.source, listing.evidenceId)) : Set.of());
     }
 
     private static ScanReport stopped(Reason reason, Counting counted, BooleanSupplier cancelled) {

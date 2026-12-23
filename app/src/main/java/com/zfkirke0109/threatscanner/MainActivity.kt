@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.zfkirke0109.threatscanner.details.Details
 import com.zfkirke0109.threatscanner.details.DetailsActivity
+import com.zfkirke0109.threatscanner.details.NoticesActivity
 import com.zfkirke0109.threatscanner.engine.report.Coverage
 import com.zfkirke0109.threatscanner.files.FolderState
 import com.zfkirke0109.threatscanner.files.FolderText
@@ -67,6 +68,11 @@ class MainActivity : ComponentActivity() {
         fileDetails.setOnClickListener { (model.state.value as? ScreenState.Done)?.let { showDetails(Details.File(it)) } }
         folderDetails.setOnClickListener { (folderModel.state.value as? FolderState.Done)?.let { showDetails(Details.Folder(it.result)) } }
         appsDetails.setOnClickListener { (inventoryModel.state.value as? InventoryState.Done)?.let { showDetails(Details.Apps(it.result)) } }
+        for ((button, privacy) in listOf(R.id.licenses to false, R.id.privacy to true)) {
+            findViewById<Button>(button).setOnClickListener {
+                startActivity(Intent(this, NoticesActivity::class.java).putExtra(NoticesActivity.PRIVACY, privacy))
+            }
+        }
         // One read at a time: a file scan, a folder scan and a check of installed apps do not run together.
         val controls = {
             val scanning = model.state.value == ScreenState.Busy

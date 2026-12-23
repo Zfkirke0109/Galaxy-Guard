@@ -12,6 +12,7 @@ import com.zfkirke0109.threatscanner.R
 import com.zfkirke0109.threatscanner.ThreatScannerApp
 import com.zfkirke0109.threatscanner.details.Details
 import com.zfkirke0109.threatscanner.details.DetailsActivity
+import com.zfkirke0109.threatscanner.details.NoticesActivity
 import com.zfkirke0109.threatscanner.details.ReportActivity
 import com.zfkirke0109.threatscanner.engine.report.DatabaseIdentity
 import com.zfkirke0109.threatscanner.engine.report.Evidence
@@ -42,10 +43,11 @@ import org.robolectric.shadows.ShadowAlertDialog
 /**
  * Issue 13.2: Google's Accessibility Test Framework checks every screen on the JVM. The main screen is checked as it
  * opens, with a result, and with every element it can show; also the notice before installed apps are checked, the
- * details screen for a folder and for installed apps with its App Info choice, and the report screen. Each is checked in
- * the light and dark themes at 100% and 200% font scale on a screen 360 dp wide, and at 100% on one 900 dp wide, each
- * tall enough to show the page whole. Contrast is measured on a capture drawn by Robolectric's native graphics. Any
- * error or warning fails the test.
+ * details screen for a folder and for installed apps with its App Info choice, the report screen, the third-party
+ * licenses and the privacy policy. Each is checked in the light and dark themes at 100% and 200% font scale on a screen
+ * 360 dp wide, and at 100% on one 900 dp wide, each tall enough to show the page whole, except for the licenses, of
+ * which it shows the beginning. Contrast is measured on a capture drawn by Robolectric's native graphics. Any error or
+ * warning fails the test.
  * TalkBack, rotation and split-screen remain device steps.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -197,6 +199,17 @@ class AccessibilityTest {
         app.details = folder
         val intent = Intent(app, ReportActivity::class.java).putExtra(ReportActivity.FINDING, 0)
         Robolectric.buildActivity(ReportActivity::class.java, intent).setup().get().window.decorView
+    }
+
+    @Test
+    fun theThirdPartyLicenses() = inEachLook { notices(privacy = false) }
+
+    @Test
+    fun thePrivacyPolicy() = inEachLook { notices(privacy = true) }
+
+    private fun notices(privacy: Boolean): View {
+        val intent = Intent(app, NoticesActivity::class.java).putExtra(NoticesActivity.PRIVACY, privacy)
+        return Robolectric.buildActivity(NoticesActivity::class.java, intent).setup().get().window.decorView
     }
 
     private companion object {

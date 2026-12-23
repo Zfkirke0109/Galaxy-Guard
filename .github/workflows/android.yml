@@ -22,16 +22,21 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/tuf"
           "$RUNNER_TEMP/tuf/bin/pip" install --require-hashes --no-deps -r publisher/release/requirements.txt
-          TUF_REFERENCE_REQUIRED=1 "$RUNNER_TEMP/tuf/bin/python" -m unittest tests.test_tuf_vectors tests.test_sign_feed -v
+          TUF_REFERENCE_REQUIRED=1 "$RUNNER_TEMP/tuf/bin/python" -m unittest tests.test_tuf_vectors tests.test_sign_feed tests.test_withdrawal_drill -v
       - name: Install the pinned Android SDK targets and the NDK for the TUF bridge
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"'
       # Issue 09.4: the identity tests sign copies of these templates; each must be what aapt2 builds from its manifest.
       - name: Check the test APK templates against aapt2's output
         run: python3 tools/make_test_apks.py --check
-      - name: Add the Rust targets for the packaged ABIs
-        run: rustup target add aarch64-linux-android x86_64-linux-android
+      # rust-toolchain.toml there names the release and the packaged ABIs' targets.
+      - name: Install the pinned Rust toolchain
+        working-directory: native/tuf-bridge
+        run: rustup toolchain install
       # The app's Robolectric tests run on JDK 21 (Android 17's platform jar is Java 21 bytecode); the build stays on 17.
-      - run: bash gradlew --no-daemon -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
+      - run: bash gradlew --no-daemon :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :update:conformanceClient
+      # Issue 14.6: publish a wrong record, withdraw it, and see the app say so and refuse to go back.
+      - name: Rehearse the withdrawal of a wrong record
+        run: '"$RUNNER_TEMP/tuf/bin/python" tools/withdrawal_drill.py --work "$RUNNER_TEMP/drill"'
       # tufBridgeAndroid already refuses a library with a LOAD segment under 16 KiB; this checks its place in the APK.
       # Each channel (issue 08.3) has its own APK; zipalign also fails if one is missing.
       - name: Check that the packaged native libraries are stored for 16 KiB pages
@@ -89,7 +94,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE"
       # -accel on: without KVM the emulator refuses to start, instead of running too slowly for the tests' limits.
-      - name: Boot the emulator and unlock its screen
+      - name: Boot the emulator, keep its screen on and unlock it
         id: boot
         timeout-minutes: 10
         run: |
@@ -101,6 +106,7 @@ jobs:
             kill -0 $! || { cat build/device-check/emulator.log; exit 1; }
             sleep 2
           done
+          "$ANDROID_HOME/platform-tools/adb" shell svc power stayon true
           "$ANDROID_HOME/platform-tools/adb" shell wm dismiss-keyguard
       - name: Run the base channel's instrumented suites
         run: python3 tools/device_check.py --suite suites --channel base --out build/device-check/base.json --timeout 900

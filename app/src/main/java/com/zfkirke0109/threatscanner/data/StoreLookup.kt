@@ -27,8 +27,12 @@ class ReaderLookup(private val reader: EvidenceReader) : DocumentScan.Lookup {
         DatabaseIdentity(source.id, source.revision, source.sourceDate, source.count, generation.generation)
     }
 
-    override fun lookup(sha256: String): DocumentScan.LookupResult =
-        DocumentScan.LookupResult(database.source in reader.lookup(sha256), database)
+    override fun lookup(sha256: String): DocumentScan.LookupResult = when {
+        database.source in reader.lookup(sha256) -> DocumentScan.LookupResult(true, database)
+        // [database] is the generation's only source, and the importer refuses a withdrawal from any other.
+        reader.withdrawals(sha256).isNotEmpty() -> DocumentScan.LookupResult.withdrawn(database)
+        else -> DocumentScan.LookupResult(false, database)
+    }
 }
 
 /**
