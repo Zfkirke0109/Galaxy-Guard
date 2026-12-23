@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -29,12 +30,16 @@ import java.util.Set;
  *       files there are mirrored into {@code METADATA_DIR}, which is what the suite inspects.
  *   <li>The bridge takes https base URLs only. This client passes fixed https URLs, and its fetcher maps them onto
  *       the suite's local http server.
+ *   <li>The suite can give several calls the same time, so one can start at a time before the last one ended. The
+ *       bridge refuses a clock that went back, so this client first waits until its clock has caught up.
  * </ul>
  */
 public final class ConformanceClient {
     static final String METADATA = "https://conformance.invalid/metadata/";
     static final String TARGETS = "https://conformance.invalid/targets/";
     static final long MAX_TARGET_BYTES = 16L << 20;
+    /** Longer than a call takes. A clock that is further behind the last call is the bridge's to refuse. */
+    static final long MAX_WAIT_SECONDS = 30;
 
     private ConformanceClient() {}
 
@@ -100,13 +105,27 @@ public final class ConformanceClient {
     }
 
     private static byte[][] fetch(Path shippedRoot, Path datastore, Path metadataDir, String metadataUrl,
-            String targetBaseUrl, List<String> names) throws IOException, TufBridge.TufException {
+            String targetBaseUrl, List<String> names) throws IOException, InterruptedException, TufBridge.TufException {
         System.load(System.getProperty("tuf.bridge.library"));
+        awaitLastKnownTime(datastore);
         try {
             return TufBridge.refreshAndFetch(Files.readAllBytes(shippedRoot), datastore.toString(), METADATA,
                     TARGETS, names.toArray(new String[0]), MAX_TARGET_BYTES, fetcher(metadataUrl, targetBaseUrl));
         } finally {
             mirror(datastore, metadataDir);
+        }
+    }
+
+    private static void awaitLastKnownTime(Path datastore) throws IOException, InterruptedException {
+        Path stored = datastore.resolve("latest_known_time.json");
+        if (!Files.exists(stored)) {
+            return;
+        }
+        Instant last = Instant.parse(Files.readString(stored).strip().replace("\"", ""));
+        if (last.isBefore(Instant.now().plusSeconds(MAX_WAIT_SECONDS))) {
+            while (Instant.now().isBefore(last)) {
+                Thread.sleep(10);
+            }
         }
     }
 

@@ -40,7 +40,7 @@ Every bridge rejection reports `rejected`, apart from `not_listed` for the unlis
 
 ### Upstream conformance suite (03.6)
 
-`ConformanceClient` implements the suite's [client CLI](https://github.com/theupdateframework/tuf-conformance/blob/main/CLIENT-CLI.md) on `TufBridge`, so the suite drives the same JNI path the app will use. The bridge datastore lives in `METADATA_DIR/.bridge`, and its role files are mirrored for the suite after every call. The fetcher maps the bridge's fixed https URLs onto the suite's local server.
+`ConformanceClient` implements the suite's [client CLI](https://github.com/theupdateframework/tuf-conformance/blob/main/CLIENT-CLI.md) on `TufBridge`, so the suite drives the same JNI path the app will use. The bridge datastore lives in `METADATA_DIR/.bridge`, and its role files are mirrored for the suite after every call. The fetcher maps the bridge's fixed https URLs onto the suite's local server. The suite can give several calls of one test the same time, so a call can start at a time before the last one ended, which tough refuses ("Clock rollback" below). Since 2026-12-23 the client therefore waits until its clock has passed the time that the last call stored, if that is less than 30 seconds ahead. Without the wait, 2 of 30 repeated runs of the suite's static repositories failed; with it, none of 100 did.
 
 ```
 ./gradlew :update:conformanceClient
