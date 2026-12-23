@@ -357,12 +357,12 @@ class DeviceCheckTest(unittest.TestCase):
         self.assertFalse([c for c in self.calls() if "instrument" in c])
 
     def test_a_run_that_does_not_finish_in_time_is_recorded_as_not_completed(self):
-        self.scenario["suites_delay"] = 30
-        result = self.run_tool("--timeout", "1")
+        self.scenario["suites_delay"] = 60
+        result = self.run_tool("--timeout", "3")  # The harness has to end within this limit too, on a busy machine as well.
         self.assertEqual(1, result.returncode)
         suites, harness = self.record()["runs"]
         self.assertFalse(suites["completed"])
-        self.assertIn("did not finish within 1 s", suites["message"])
+        self.assertIn("did not finish within 3 s", suites["message"])
         self.assertTrue(harness["completed"])
 
     def test_a_checkout_with_uncommitted_changes_is_marked(self):

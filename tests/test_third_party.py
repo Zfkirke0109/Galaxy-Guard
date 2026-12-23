@@ -315,7 +315,7 @@ def jar(files):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         for path, text in files.items():
-            z.writestr(path, text)
+            z.writestr(zipfile.ZipInfo(path), text)  # With one fixed time: the tests compare digests of files that they build twice.
     return out.getvalue()
 
 
