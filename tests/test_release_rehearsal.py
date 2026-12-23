@@ -192,6 +192,8 @@ class RehearsalTest(unittest.TestCase):
             (self.repo / name).write_text("dex " + name + "\n", encoding="utf-8")
         (self.repo / "SECURITY.md").write_text("Security\n\nWrite to [MAINTAINER: an address].\n", encoding="utf-8")
         self.git("init", "-q")
+        for setting in (("commit.gpgsign", "false"), ("core.hooksPath", os.devnull)):  # not the key and the hooks of whoever runs the tests
+            self.git("config", *setting)
         self.git("add", ".")
         self.git("commit", "-q", "-m", "synthetic")
         self.scenario = {"fail": [], "path_in_apk": False, "signing_changes": False, "commit_meanwhile": False, "verified": VERIFIED, "verify_status": 0,

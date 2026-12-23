@@ -68,6 +68,8 @@ class WithdrawalDrillTest(unittest.TestCase):
         shutil.copytree(ROOT / "publisher", self.root / "publisher", ignore=shutil.ignore_patterns("__pycache__", "*-fixtures", "tuf-vectors"))
         (self.root / "seed").symlink_to(ROOT / "seed")
         self.git("init", "-q")
+        for setting in (("commit.gpgsign", "false"), ("core.hooksPath", os.devnull)):  # not the key and the hooks of whoever runs the tests
+            self.git("config", *setting)
         self.git("add", "publisher", "seed")
         self.git("commit", "-qm", "synthetic")
         self.client("passes")

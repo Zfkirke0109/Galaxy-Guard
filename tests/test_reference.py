@@ -975,6 +975,27 @@ class ProjectTests(unittest.TestCase):
         package = "debug/java/com/zfkirke0109/threatscanner"
         self.assertEqual(classes, [f"{package}/FixtureProvider.kt", f"{package}/FixtureTreeProvider.kt"])
 
+    def test_the_tests_commit_without_the_key_and_the_hooks_of_whoever_runs_them(self):
+        """Some tests commit to throwaway repositories. Someone's own git settings may sign every commit, with a key that
+        asks for a passphrase, or run hooks that refuse one."""
+        tests = ("test_device_check.DeviceCheckTest.test_a_checkout_with_uncommitted_changes_is_marked",
+                 "test_release_rehearsal.RehearsalTest.test_a_commit_made_meanwhile_is_not_built",
+                 "test_withdrawal_drill.WithdrawalDrillTest.test_changes_that_are_not_committed_are_recorded")  # skipped where python-tuf is missing
+        with tempfile.TemporaryDirectory() as tmp:
+            hook = Path(tmp, "hooks/pre-commit")
+            hook.parent.mkdir()
+            hook.write_text("#!/bin/sh\necho 'a hook of the person ran' >&2\nexit 1\n", encoding="utf-8")
+            hook.chmod(0o755)
+            for name, settings in (("key", "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/gpg\n"),
+                                   ("hooks", f'[core]\n\thooksPath = "{hook.parent.as_posix()}"\n')):
+                config = Path(tmp, name + ".gitconfig")
+                config.write_text(settings, encoding="utf-8")
+                for test in tests:
+                    with self.subTest(settings=name, test=test.split(".")[0]):
+                        result = subprocess.run([sys.executable, "-B", "-m", "unittest", "tests." + test], cwd=ROOT, capture_output=True, text=True,
+                                                timeout=120, env={**os.environ, "GIT_CONFIG_GLOBAL": str(config)})
+                        self.assertEqual(0, result.returncode, result.stderr[-1500:])
+
     def test_work_manager_initializes_on_demand(self):
         # The app supplies WorkManager's configuration (its worker factory) itself, so the library's startup
         # initializer is removed. A build without an update repository never starts WorkManager.

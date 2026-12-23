@@ -137,6 +137,8 @@ class DeviceCheckTest(unittest.TestCase):
                 apk.parent.mkdir(parents=True, exist_ok=True)
                 apk.write_bytes(f"synthetic {channel} {role} apk".encode())
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        for setting in (("commit.gpgsign", "false"), ("core.hooksPath", os.devnull)):  # not the key and the hooks of whoever runs the tests
+            subprocess.run(["git", "-C", str(self.repo), "config", *setting], check=True)
         subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                         "commit", "-q", "--allow-empty", "-m", "synthetic"], check=True)
         self.adb = self.dir / "adb"
