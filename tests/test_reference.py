@@ -701,7 +701,8 @@ class ProjectTests(unittest.TestCase):
 
     def test_ci_checks_and_keeps_the_apk_of_each_channel(self):
         # Issue 08.3: the base and inventory channels are product flavors, each with its own APK path. CI checks
-        # both for 16 KiB pages (zipalign fails on a missing file) and keeps both.
+        # both for 16 KiB pages (zipalign fails on a missing file) and keeps both, each with its instrumented tests,
+        # which the emulator job installs (issue 13.6).
         workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
         zipalign = [line for line in workflow.splitlines() if "zipalign" in line and " -c -P 16 4 " in line]
         upload = workflow[workflow.index("actions/upload-artifact"):]
@@ -710,8 +711,61 @@ class ProjectTests(unittest.TestCase):
             apk = f"app/build/outputs/apk/{channel}/debug/app-{channel}-debug.apk"
             self.assertEqual(len([line for line in zipalign if line.endswith(" " + apk)]), 1, apk)
             self.assertIn(apk, upload)
+            self.assertIn(f"app/build/outputs/apk/androidTest/{channel}/debug/app-{channel}-debug-androidTest.apk", upload)
         self.assertEqual(len(zipalign), 2)
         self.assertNotIn("apk/debug/app-debug.apk", workflow)
+
+    def test_every_ci_action_is_pinned_by_commit(self):
+        # A tag can be moved to other code; a commit cannot. The comment names the release that the commit was.
+        import re
+        workflows = sorted((ROOT / ".github/workflows").iterdir())
+        self.assertEqual(["android.yml", "daily-candidate.yml"], [path.name for path in workflows])
+        for path in workflows:
+            text = path.read_text(encoding="utf-8")
+            used = re.findall(r"^\s*(?:-\s+)?uses:\s*(.*)$", text, re.M)
+            self.assertEqual(text.count("uses:"), len(used), path.name)
+            for action in used:
+                self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40} # \S", path.name)
+
+    def test_ci_runs_the_instrumented_suites_on_emulators(self):
+        # Issue 13.6: the Android versions that docs/Android_and_Release.md names, and 16 KiB pages for the native
+        # library. Each emulator runs both channels' suites from this run's APKs, and keeps what they reported.
+        import re
+        workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
+        self.assertEqual(1, workflow.count("\n  emulator:\n"), "one emulator job")
+        build, job = workflow.split("\n  emulator:\n")
+        self.assertEqual(["28;default", "30;default", "33;default", "37.0;default", "37.0;google_apis_ps16k"],
+                         re.findall(r"system-images;android-(\S+?);x86_64", job))
+        self.assertTrue(job.startswith("    needs: build\n"), "the emulators need the APKs that the build job made")
+        self.assertIn("\n      fail-fast: false\n", job, "one Android version's failure hides no other's result")
+        kept = re.search(r"actions/upload-artifact@.*?\n          name: (\S+)\n", build, re.S).group(1)
+        taken = re.search(r"actions/download-artifact@.*?\n          name: (\S+)\n          path: (\S+)\n", job, re.S)
+        self.assertEqual((kept, "app/build/outputs/apk"), taken.groups())
+        # Without KVM an emulator is too slow for the tests' limits: it must refuse to start, not fall back.
+        self.assertIn(" -accel on ", job)
+        # Each channel's suites are a step of their own, without the harness, whose numbers an emulator cannot give. A
+        # suite that fails fails the job and does not keep the other channel's from running.
+        for channel in ("base", "inventory"):
+            self.assertEqual(1, len(re.findall(rf"^        run: python3 tools/device_check\.py --suite suites --channel {channel} "
+                                               rf"--out build/device-check/{channel}\.json --timeout \d+$", job, re.M)), channel)
+        self.assertEqual(2, job.count("device_check.py"))
+        self.assertIn("        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}\n"
+                      "        run: python3 tools/device_check.py --suite suites --channel inventory ", job)
+        self.assertNotIn("continue-on-error", workflow)
+        # Some adb commands, logcat among them, wait for a device without end: outside the bounded boot step, each has a
+        # limit of its own.
+        boot, *later = job[job.index("        id: boot\n"):].split("\n      - ")
+        self.assertRegex(boot, r"\A        id: boot\n        timeout-minutes: \d+\n")
+        for step in later:
+            for line in step.splitlines():
+                if "platform-tools/adb" in line:
+                    self.assertRegex(line, r'run: timeout \d+ "\$ANDROID_HOME/platform-tools/adb" ')
+        self.assertEqual(1, sum("platform-tools/adb" in step for step in later), "the device's log is kept")
+        upload = job[job.index("actions/upload-artifact") - 200:]
+        self.assertIn("!cancelled()", upload.split("uses:")[0])
+        self.assertIn("path: build/device-check", upload)
+        self.assertEqual(1, workflow.count("permissions:"), "no job has more than the workflow's read access")
+        self.assertIn("\npermissions:\n  contents: read\n", workflow)
 
     def test_ci_checks_the_test_apk_templates(self):
         # Issue 09.4: the identity tests sign copies of unsigned templates that aapt2 compiles from manifests. CI

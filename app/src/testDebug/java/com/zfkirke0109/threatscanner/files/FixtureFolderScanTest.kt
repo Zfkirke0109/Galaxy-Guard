@@ -78,7 +78,7 @@ class FixtureFolderScanTest {
         val (result, took) = stopDuring(hold)
         assertTrue("$took ms", took < FolderFixture.IGNORED_STOP_MS)
         assertEquals("the provider saw the signal cancelled", 0L, hold.cancelled.count)
-        assertEquals("the open is still held", 1L, hold.release.count)
+        assertEquals("the open is still held", 1L, hold.ended.count)
         FolderFixture.checkStopped(result, FolderEvent.CANCELLED)
     }
 

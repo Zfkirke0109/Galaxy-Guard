@@ -44,8 +44,76 @@ jobs:
           path: |
             app/build/outputs/apk/base/debug/app-base-debug.apk
             app/build/outputs/apk/inventory/debug/app-inventory-debug.apk
+            app/build/outputs/apk/androidTest/base/debug/app-base-debug-androidTest.apk
+            app/build/outputs/apk/androidTest/inventory/debug/app-inventory-debug-androidTest.apk
           if-no-files-found: error
       - name: Run the upstream TUF conformance suite against the bridge
         uses: theupdateframework/tuf-conformance@bb7eb058854f3086f9ea06e0c80a716147641093 # main, 2026-11-30
         with:
           entrypoint: update/build/conformance/tuf-bridge-client
+  # Issue 13.6: both channels' instrumented suites, on the Android versions that docs/Android_and_Release.md names, from
+  # the APKs that the build job made. The last image has 16 KiB pages, for the native library. An emulator shows what
+  # works, not how fast the S26 is, so the performance harness does not run here.
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: api-28, image: "system-images;android-28;default;x86_64" }
+          - { android: api-30, image: "system-images;android-30;default;x86_64" }
+          - { android: api-33, image: "system-images;android-33;default;x86_64" }
+          - { android: api-37, image: "system-images;android-37.0;default;x86_64" }
+          - { android: api-37-16k-pages, image: "system-images;android-37.0;google_apis_ps16k;x86_64" }
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-debug
+          path: app/build/outputs/apk
+      # GitHub's own steps for Android emulators on its Linux runners (GitHub Changelog, 2024-04-02).
+      - name: Let the runner's user open /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # The API 28 image has a license of its own.
+      - name: Install the emulator and the system image
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE"
+      # -accel on: without KVM the emulator refuses to start, instead of running too slowly for the tests' limits.
+      - name: Boot the emulator and unlock its screen
+        id: boot
+        timeout-minutes: 10
+        run: |
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" build/device-check
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name suites --package "$IMAGE" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd suites -accel on -cores 4 -memory 4096 -gpu swiftshader -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics > build/device-check/emulator.log 2>&1 &
+          until [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do
+            kill -0 $! || { cat build/device-check/emulator.log; exit 1; }
+            sleep 2
+          done
+          "$ANDROID_HOME/platform-tools/adb" shell wm dismiss-keyguard
+      - name: Run the base channel's instrumented suites
+        run: python3 tools/device_check.py --suite suites --channel base --out build/device-check/base.json --timeout 900
+      - name: Run the inventory channel's instrumented suites
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
+        run: python3 tools/device_check.py --suite suites --channel inventory --out build/device-check/inventory.json --timeout 900
+      # The limit is for an emulator that never came up: logcat would wait for it without end.
+      - name: Keep Android's log after a failure
+        if: ${{ failure() }}
+        run: timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d > build/device-check/logcat.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: device-check-${{ matrix.android }}
+          path: build/device-check
+          if-no-files-found: error

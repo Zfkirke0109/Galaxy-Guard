@@ -41,6 +41,9 @@ class FixtureTreeProvider : DocumentsProvider() {
 
         /** Counts down when the signal of a waiting open is cancelled, whether or not the open then ends. */
         val cancelled = CountDownLatch(1)
+
+        /** Counts down when an open stops waiting, however it ends. */
+        val ended = CountDownLatch(1)
     }
 
     /** A folder when [bytes] is null, otherwise a document. */
@@ -94,6 +97,8 @@ class FixtureTreeProvider : DocumentsProvider() {
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             throw OperationCanceledException("The open was interrupted")
+        } finally {
+            hold.ended.countDown()
         }
     }
 

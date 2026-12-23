@@ -40,6 +40,11 @@ HARNESS = APP_ID + ".performance.ScanPerformanceTest"
 MIN_SDK = 28
 PROPS = (("model", "ro.product.model"), ("sdk", "ro.build.version.sdk"), ("abi", "ro.product.cpu.abi"),
          ("verified_boot", "ro.boot.verifiedbootstate"))
+# AOSP's shell has getconf since Android 10 (SDK 29). On Android 9, the kernel's listing of the shell's own memory
+# gives the page size.
+GETCONF_SDK = 29
+GETCONF = ("shell", "getconf", "PAGE_SIZE")
+SMAPS = ("shell", "grep", "-m", "1", "KernelPageSize", "/proc/self/smaps")
 CHANNELS = ("base", "inventory")
 SUITES = ("all", "suites", "harness")
 BUDGETS = ("s26",)
@@ -238,22 +243,25 @@ def pick_device(adb, wanted):
 def read_fields(device):
     """The five fields, checked: no other property is read."""
     raw = {name: device.query(["shell", "getprop", prop], prop) for name, prop in PROPS}
-    raw["page_size"] = device.query(["shell", "getconf", "PAGE_SIZE"], "PAGE_SIZE")
 
     def malformed(what, value, kind):
         return Refused(f"The device reports {what} as '{printable(value, MAX_FIELD)}', which is not {kind}.")
 
-    sdk, abi, page = raw["sdk"].strip(), raw["abi"].strip(), raw["page_size"].strip()
+    sdk, abi = raw["sdk"].strip(), raw["abi"].strip()
     if not re.fullmatch(r"[0-9]{1,4}", sdk):
         raise malformed("ro.build.version.sdk", raw["sdk"], "an API level")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", abi):
         raise malformed("ro.product.cpu.abi", raw["abi"], "an ABI name")
-    if not re.fullmatch(r"[1-9][0-9]{0,8}", page):
-        raise malformed("PAGE_SIZE", raw["page_size"], "a page size")
     if int(sdk) < MIN_SDK:
         raise Refused(f"The device reports SDK {int(sdk)}; the app needs SDK {MIN_SDK} (Android 9) or later.")
+    read, form, unit = ((GETCONF, r"([1-9][0-9]{0,8})", 1) if int(sdk) >= GETCONF_SDK
+                        else (SMAPS, r"KernelPageSize:\s+([1-9][0-9]{0,5}) kB", 1024))
+    raw["page_size"] = device.query(read, "PAGE_SIZE")
+    page = re.fullmatch(form, raw["page_size"].strip())
+    if not page:
+        raise malformed("PAGE_SIZE", raw["page_size"], "a page size")
     return {"model": printable(raw["model"], MAX_FIELD), "sdk": int(sdk), "abi": abi,
-            "verified_boot": printable(raw["verified_boot"], MAX_FIELD), "page_size": int(page)}
+            "verified_boot": printable(raw["verified_boot"], MAX_FIELD), "page_size": int(page.group(1)) * unit}
 
 
 def apk_paths(repo, channel):
@@ -361,19 +369,21 @@ def show_plan(adb, serial, options, paths, runs, out):
     device = Device(adb or "adb", serial or "SERIAL")
     commands = [[device.adb, "devices"]]
     commands += [device.command("shell", "getprop", prop) for _, prop in PROPS]
-    commands.append(device.command("shell", "getconf", "PAGE_SIZE"))
+    commands.append(device.command(*GETCONF))
     commands += [device.command("install", "-r", str(path)) for _, path in paths]
     commands += [device.command("shell", "am", "instrument", "-r", "-w", *arguments, RUNNER) for _, arguments in runs]
     print("These commands would run, in this order. Nothing has been asked of the device.")
     for command in commands:
         print("  " + shlex.join(command))
+    print("On Android 9, which has no getconf, this one takes its place:")
+    print("  " + shlex.join(device.command(*SMAPS)))
     print(f"The record would be written to {out}.")
 
 
 def summary(record, out):
     device = record["device"]
-    print(f"Device: {device['model']}, SDK {device['sdk']}, {device['abi']}, verified boot {device['verified_boot']}, "
-          f"page size {device['page_size']}")
+    print(f"Device: {device['model']}, SDK {device['sdk']}, {device['abi']}, "
+          f"verified boot {device['verified_boot'] or 'not reported'}, page size {device['page_size']}")
     print(f"Commit: {record['commit']}" + (" (with uncommitted changes)" if record["tree_changed"] else ""))
     for apk in record["apks"]:
         print(f"Installed {apk['path']} with install -r: sha256 {apk['sha256']}, {apk['bytes']} bytes")

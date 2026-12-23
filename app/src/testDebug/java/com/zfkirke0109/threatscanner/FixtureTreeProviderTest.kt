@@ -145,8 +145,10 @@ class FixtureTreeProviderTest {
         val open = opens.submit(Callable { read(context.contentResolver.openFileDescriptor(uri, "r")!!) })
         assertTrue(hold.reached.await(5, TimeUnit.SECONDS))
         assertThrows(TimeoutException::class.java) { open.get(300, TimeUnit.MILLISECONDS) }
+        assertEquals("still waiting", 1L, hold.ended.count)
         hold.release.countDown()
         assertEquals("held", open.get(5, TimeUnit.SECONDS))
+        assertEquals("no longer waiting", 0L, hold.ended.count)
         assertEquals("never cancelled", 1L, hold.cancelled.count)
     }
 
@@ -161,6 +163,7 @@ class FixtureTreeProviderTest {
         val failure = assertThrows(ExecutionException::class.java) { open.get(5, TimeUnit.SECONDS) }
         assertTrue(failure.cause.toString(), failure.cause is OperationCanceledException)
         assertEquals("the provider saw the signal cancelled", 0L, hold.cancelled.count)
+        assertEquals("and stopped waiting", 0L, hold.ended.count)
     }
 
     @Test
@@ -173,6 +176,7 @@ class FixtureTreeProviderTest {
         signal.cancel()
         assertTrue("the provider sees the signal cancelled", hold.cancelled.await(5, TimeUnit.SECONDS))
         assertThrows(TimeoutException::class.java) { open.get(300, TimeUnit.MILLISECONDS) }
+        assertEquals("but waits on", 1L, hold.ended.count)
         hold.release.countDown()
         assertEquals("held", open.get(5, TimeUnit.SECONDS))
     }

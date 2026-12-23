@@ -45,8 +45,13 @@ FAKE_ADB = textwrap.dedent('''\
         print()
     elif args[:2] == ["shell", "getprop"] and len(args) == 3 and args[2] in scenario["props"]:
         print(scenario["props"][args[2]])
+    elif args == ["shell", "getconf", "PAGE_SIZE"] and scenario["props"]["ro.build.version.sdk"] == "28":
+        print("/system/bin/sh: getconf: not found", file=sys.stderr)
+        sys.exit(127)
     elif args == ["shell", "getconf", "PAGE_SIZE"]:
         print(scenario["page_size"])
+    elif args == ["shell", "grep", "-m", "1", "KernelPageSize", "/proc/self/smaps"]:
+        print(scenario["smaps"])
     elif args[:2] == ["install", "-r"] and len(args) == 3:
         role = "tests" if args[2].endswith("-androidTest.apk") else "app"
         answer = scenario["install"][role]
@@ -139,6 +144,7 @@ class DeviceCheckTest(unittest.TestCase):
         self.adb.chmod(self.adb.stat().st_mode | stat.S_IXUSR)
         self.log = self.dir / "adb.log"
         self.scenario = {"devices": [[SERIAL, "device"]], "props": dict(PROPS), "page_size": "16384",
+                         "smaps": "KernelPageSize:        4 kB",
                          "install": {"app": "Success", "tests": "Success"}, "suites": PASSED, "harness": HARNESS_PASSED}
         self.out = self.dir / "record.json"
 
@@ -227,7 +233,8 @@ class DeviceCheckTest(unittest.TestCase):
         runs = [((), {}), (("--suite", "harness", "--budgets", "s26"), {}), (("--channel", "inventory"), {}),
                 (("--fields-only",), {}), ((), {"suites": FAILED}), ((), {"suites": CRASHED, "harness": NOT_STARTED}),
                 ((), {"install": {"app": "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]",
-                                  "tests": "Success"}})]
+                                  "tests": "Success"}}),
+                (("--fields-only",), {"props": dict(PROPS, **{"ro.build.version.sdk": "28"})})]
         for options, changes in runs:
             self.scenario.update(changes)
             self.run_tool(*options)
@@ -243,6 +250,8 @@ class DeviceCheckTest(unittest.TestCase):
                 self.assertIn(rest[2], PROPS)
             elif rest[:2] == ["shell", "getconf"]:
                 self.assertEqual(["shell", "getconf", "PAGE_SIZE"], rest)
+            elif rest[:2] == ["shell", "grep"]:
+                self.assertEqual(["shell", "grep", "-m", "1", "KernelPageSize", "/proc/self/smaps"], rest)
             elif rest[:1] == ["install"]:
                 self.assertEqual(3, len(rest), call)
                 self.assertEqual("-r", rest[1])
@@ -255,6 +264,31 @@ class DeviceCheckTest(unittest.TestCase):
                 for i in range(0, len(middle), 3):
                     self.assertEqual("-e", middle[i], call)
                     self.assertIn((middle[i + 1], middle[i + 2]), filters)
+
+    def test_on_android_9_which_has_no_getconf_the_kernel_gives_the_page_size(self):
+        """As an Android 9 emulator answered on 2026-12-23. AOSP's shell has getconf since Android 10."""
+        self.scenario["props"]["ro.build.version.sdk"] = "28"
+        result = self.run_tool()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual((28, 4096), tuple(self.record()["device"][k] for k in ("sdk", "page_size")))
+        self.assertNotIn(["-s", SERIAL, "shell", "getconf", "PAGE_SIZE"], self.calls())
+        self.fresh()
+        self.scenario["smaps"] = "KernelPageSize:       16 kB"
+        self.assertEqual(0, self.run_tool("--fields-only").returncode)
+        self.assertEqual(16384, self.record()["device"]["page_size"])
+        for answer in ("", "4", "KernelPageSize:        4 MB", "KernelPageSize:        0 kB", "MMUPageSize:        4 kB"):
+            self.fresh()
+            self.scenario["smaps"] = answer
+            result = self.run_tool()
+            self.assertEqual(2, result.returncode, answer)
+            self.assertIn("a page size", result.stderr)
+            self.assert_nothing_installed()
+
+    def test_android_10_is_the_first_asked_with_getconf(self):
+        self.scenario["props"]["ro.build.version.sdk"] = "29"
+        self.assertEqual(0, self.run_tool("--fields-only").returncode)
+        self.assertEqual(16384, self.record()["device"]["page_size"])
+        self.assertIn(["-s", SERIAL, "shell", "getconf", "PAGE_SIZE"], self.calls())
 
     def test_a_device_below_android_9_is_refused_before_anything_is_installed(self):
         self.scenario["props"]["ro.build.version.sdk"] = "27"
@@ -424,6 +458,14 @@ class DeviceCheckTest(unittest.TestCase):
         self.assertEqual(2, self.run_tool().returncode)
         self.assert_nothing_installed()
 
+    def test_a_verified_boot_state_the_device_does_not_report_is_said_so(self):
+        """An emulator has no such property. The record keeps the empty value, as the device gave it."""
+        self.scenario["props"]["ro.boot.verifiedbootstate"] = ""
+        result = self.run_tool("--fields-only")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("", self.record()["device"]["verified_boot"])
+        self.assertIn("verified boot not reported,", result.stdout)
+
     def test_fields_only_reads_the_five_fields_and_installs_nothing(self):
         for channel in ("base", "inventory"):
             for role in ("app", "tests"):
@@ -442,6 +484,9 @@ class DeviceCheckTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([], self.calls())
         self.assertIn("getprop ro.boot.verifiedbootstate", result.stdout)
+        self.assertIn("shell getconf PAGE_SIZE", result.stdout)
+        self.assertIn("On Android 9, which has no getconf", result.stdout)
+        self.assertIn("shell grep -m 1 KernelPageSize /proc/self/smaps", result.stdout)
         self.assertIn("install -r " + str(self.apk("base", "app")), result.stdout)
         self.assertIn("am instrument -r -w -e notClass " + device_check.HARNESS, result.stdout)
         self.assertNotIn("uninstall", result.stdout)

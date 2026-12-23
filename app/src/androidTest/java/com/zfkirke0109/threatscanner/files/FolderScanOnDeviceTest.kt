@@ -1,5 +1,6 @@
 package com.zfkirke0109.threatscanner.files
 
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.Button
@@ -25,7 +26,8 @@ import org.junit.runner.RunWith
 /**
  * Issue 13.4: the folder scan of the shared fixture folder on a device, through the main screen's own view model, the
  * debug documents provider and Android's documents contract, without the system picker. The Stop button ends the scan
- * on time while the provider holds an open, whether the provider ends the open on its signal or ignores it.
+ * on time while the provider holds an open, whether the provider ends the open on its signal or ignores it. Each stop's
+ * times go into the run's record, and its limit is checked last, so a run on a slow emulator still shows what works.
  */
 @RunWith(AndroidJUnit4::class)
 class FolderScanOnDeviceTest {
@@ -45,42 +47,53 @@ class FolderScanOnDeviceTest {
 
     @Test
     fun aStopDuringAnOpenThatEndsOnItsSignalEndsTheScanWithinTwoSeconds() = withScreen { scenario, model ->
-        val hold = FixtureTreeProvider.Hold()
-        val (ended, took) = stopDuring(scenario, model, hold)
-        assertTrue("$took ms", took < FolderFixture.STOP_MS)
-        assertEquals("the provider saw the signal cancelled", 0L, hold.cancelled.count)
-        FolderFixture.checkStopped(ended.result, FolderEvent.CANCELLED)
-        checkShown(scenario, ended)
+        val stop = stopDuring(scenario, model, FixtureTreeProvider.Hold())
+        FolderFixture.checkStopped(stop.ended.result, FolderEvent.CANCELLED)
+        checkShown(scenario, stop.ended)
+        stop.checkWithin(FolderFixture.STOP_MS)
     }
 
     @Test
     fun aStopDuringAnOpenThatIgnoresItsSignalEndsTheScanWithinTheGracePeriodAndTwoSeconds() = withScreen { scenario, model ->
         val hold = FixtureTreeProvider.Hold(ignoresSignal = true)
-        val (ended, took) = stopDuring(scenario, model, hold)
-        assertTrue("$took ms", took < FolderFixture.IGNORED_STOP_MS)
-        assertEquals("the provider saw the signal cancelled", 0L, hold.cancelled.count)
-        assertEquals("the open is still held", 1L, hold.release.count)
-        FolderFixture.checkStopped(ended.result, FolderEvent.CANCELLED)
-        checkShown(scenario, ended)
+        val stop = stopDuring(scenario, model, hold)
+        assertEquals("the open is still held", 1L, hold.ended.count)
+        FolderFixture.checkStopped(stop.ended.result, FolderEvent.CANCELLED)
+        checkShown(scenario, stop.ended)
+        stop.checkWithin(FolderFixture.IGNORED_STOP_MS)
     }
 
-    /** Scans the fixture folder, taps Stop once the open of self-test.txt waits on [hold], and times the scan's end from the tap. */
+    /** How a stopped scan [ended], and when each step after the tap came, in milliseconds. */
+    private class Stop(val ended: FolderState.Done, val endMs: Long, val times: Map<String, Long>) {
+        fun checkWithin(limitMs: Long) = assertTrue("$endMs ms, of $times", endMs < limitMs)
+    }
+
+    /** Scans the fixture folder, taps Stop once the open of self-test.txt waits on [hold], and times what follows the tap. */
     private fun stopDuring(
         scenario: ActivityScenario<MainActivity>,
         model: FolderViewModel,
         hold: FixtureTreeProvider.Hold,
-    ): Pair<FolderState.Done, Long> {
+    ): Stop {
         val tree = FolderFixture.build(context, hold)
         instrumentation.runOnMainSync { model.scan(tree) }
         assertTrue("the scan reached the held open", hold.reached.await(TIMEOUT_S, TimeUnit.SECONDS))
         var tappedAt = 0L
+        val times = LinkedHashMap<String, Long>()
         val (ended, at) = awaitEnd(model) {
             scenario.onActivity {
                 tappedAt = SystemClock.elapsedRealtime()
                 it.findViewById<Button>(R.id.stop_folder).performClick()
             }
+            assertTrue("the provider saw the signal cancelled", hold.cancelled.await(TIMEOUT_S, TimeUnit.SECONDS))
+            times["stop_signal_ms"] = SystemClock.elapsedRealtime() - tappedAt
+            if (!hold.ignoresSignal) {
+                assertTrue("the open ended on its signal", hold.ended.await(TIMEOUT_S, TimeUnit.SECONDS))
+                times["stop_open_ms"] = SystemClock.elapsedRealtime() - tappedAt
+            }
         }
-        return done(ended) to at - tappedAt
+        times["stop_end_ms"] = at - tappedAt
+        instrumentation.sendStatus(STATUS, Bundle().apply { for ((step, ms) in times) putString(step, ms.toString()) })
+        return Stop(done(ended), at - tappedAt, times)
     }
 
     /**
@@ -126,5 +139,8 @@ class FolderScanOnDeviceTest {
 
     private companion object {
         const val TIMEOUT_S = 120L
+
+        /** A status code that the test runner does not use, so that the run's record keeps the values with their test. */
+        const val STATUS = 2
     }
 }
