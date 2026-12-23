@@ -18,7 +18,8 @@ sys.path.insert(0, str(ROOT))
 from publisher.release import build_catalog
 
 FIXTURES = ROOT / "publisher/release/feed-fixtures"
-NOW = datetime(2026, 12, 5, 4, 23, tzinfo=timezone.utc)
+# python-tuf's client goes by the real clock, so a feed signed with a fixed date would stop verifying after 48 hours.
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 try:
     from publisher.release import sign_feed

@@ -128,11 +128,21 @@ FAKE = textwrap.dedent('''\
     import json, os, pathlib, subprocess, sys, zipfile
     name, args = pathlib.Path(sys.argv[0]).name, sys.argv[1:]
     scenario = json.loads(pathlib.Path(SCENARIO).read_text("utf-8"))
-    with open(LOG, "a", encoding="utf-8") as log:
-        log.write(json.dumps([name, args, os.getcwd(), dict(os.environ)]) + "\\n")
+    home = os.environ.get("GRADLE_USER_HOME") if name == "gradlew" else None
+    with open(LOG, "a+", encoding="utf-8") as log:
+        log.write(json.dumps([name, args, os.getcwd(), {**os.environ, "in the home": home and os.listdir(home)}]) + "\\n")
+        log.seek(0)
+        starts = sum(json.loads(line)[0] == name for line in log)
     if name in scenario["fail"]:
         print("synthetic failure of " + name)
         sys.exit(7)
+    if name == "gradlew" and starts in scenario["limited"]:
+        assert not pathlib.Path("half-built").exists()
+        pathlib.Path("half-built").write_text("x")
+        pathlib.Path(home, "downloaded-" + str(starts)).write_text("x")
+        # The line that Gradle 9.5.0 prints. It listed dozens of other files after it.
+        print("> Could not GET 'https://repo.invalid/a.pom'. Received status code 429 from server: Too Many Requests" + "\\n> Did not resolve another" * 60)
+        sys.exit(1)
     if name == "gradlew":
         assert "gradle.gradleVersion" in pathlib.Path(args[args.index("--init-script") + 1]).read_text("utf-8")
         print("> Configure\\n" + scenario["about"] + "\\nBUILD SUCCESSFUL")
@@ -188,9 +198,9 @@ class RehearsalTest(unittest.TestCase):
         self.git("init", "-q")
         self.git("add", ".")
         self.git("commit", "-q", "-m", "synthetic")
-        self.scenario = {"fail": [], "path_in_apk": False, "signing_changes": False, "commit_meanwhile": False, "verified": VERIFIED, "verify_status": 0,
+        self.scenario = {"fail": [], "limited": [], "path_in_apk": False, "signing_changes": False, "commit_meanwhile": False, "verified": VERIFIED, "verify_status": 0,
                          "about": "rehearsal: gradle 9.5.0, java 17.0.13+11 (Synthetic)"}
-        self.contract = []
+        self.contract, self.waits = [], []
         self.environment = {
             **os.environ, "ANDROID_HOME": str(sdk), "JAVA_HOME": str(jdk), "PATH": f"{path}{os.pathsep}{os.environ['PATH']}",
             "GRADLE_RO_DEP_CACHE": "/shared", "GRADLE_OPTS": "-Dx", "CARGO_TARGET_DIR": "/shared", "RUSTFLAGS": "-x", "ORG_GRADLE_PROJECT_updateRoot": "x", "HTTPS_PROXY": "http://proxy.invalid",
@@ -206,6 +216,7 @@ class RehearsalTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {**self.environment, "TZ": "Asia/Tokyo"}, clear=True), mock.patch.object(check_release_apk, "manifest", lambda *_: ("manifest", {"versionName": "1.2.3", "versionCode": 7}, [])), \
                 mock.patch.object(check_release_apk, "problems", lambda apk, channel, root, build_tools: list(self.contract)), \
                 mock.patch.object(third_party, "sbom", lambda root, version, commit, when: f"bill of {version} at {commit} of {when}\n"), \
+                mock.patch.object(time, "sleep", self.waits.append), \
                 contextlib.redirect_stdout(io.StringIO()) as printed, contextlib.redirect_stderr(printed):
             time.tzset()
             status = release_rehearsal.main(["--work", str(self.work), "--out", str(self.out)], root=self.repo)
@@ -267,6 +278,28 @@ class RehearsalTest(unittest.TestCase):
                 self.assertNotIn(key, build[3])
             self.assertEqual("http://proxy.invalid", build[3]["HTTPS_PROXY"])
         self.assertNotEqual(first[3]["TZ"], second[3]["TZ"])
+
+    def test_a_rate_limit_is_waited_out(self):
+        """Empty homes ask Maven Central for hundreds of files at once, and it answers 429. Gradle itself gives up within seconds."""
+        self.scenario["limited"] = [1, 2, 4]
+        self.assertEqual(0, self.rehearse(), self.printed)
+        self.assertTrue(self.record()["passed"])
+        starts = self.calls("gradlew")
+        self.assertEqual([starts[0][2]] * 3 + [starts[3][2]] * 2, [start[2] for start in starts])
+        self.assertNotEqual(starts[0][2], starts[3][2])
+        # What it downloaded stays, in that build's own home. The stand-in stops at a source tree that is not a new one.
+        self.assertEqual([[], ["downloaded-1"], ["downloaded-1", "downloaded-2"], [], ["downloaded-4"]], [sorted(start[3]["in the home"]) for start in starts])
+        self.assertEqual([30, 60, 30], self.waits)
+        self.assertEqual(3, self.printed.count("(HTTP 429)"))
+
+    def test_a_rate_limit_that_does_not_end_stops_the_rehearsal(self):
+        self.scenario["limited"] = list(range(1, 100))
+        self.assertEqual(1, self.rehearse())
+        self.assertEqual([30, 60, 120, 240, 480], self.waits)
+        self.assertEqual(6, len(self.calls("gradlew")))
+        self.assertIn("gradlew ended with 1\nno rehearsal, and no record", self.printed)
+        self.assertFalse((self.out / "record.json").exists())
+        self.assertFalse(self.work.exists())
 
     def test_a_build_that_depends_on_its_path_is_found(self):
         self.scenario["path_in_apk"] = True
@@ -342,6 +375,7 @@ class RehearsalTest(unittest.TestCase):
         self.assertEqual(1, self.rehearse())
         self.assertFalse((self.out / "record.json").exists())
         self.assertIn("synthetic failure of gradlew", self.printed)
+        self.assertEqual((1, []), (len(self.calls("gradlew")), self.waits))
         self.assertFalse(self.work.exists())
 
     def test_only_a_commit_is_rehearsed_and_only_in_a_directory_of_its_own(self):

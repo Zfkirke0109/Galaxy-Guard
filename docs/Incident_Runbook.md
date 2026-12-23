@@ -11,6 +11,8 @@ For the maintainers, when something that was published is wrong or no longer saf
 
 **Always.** Write the times down as they happen. Keep what you find, and change nothing that you may need as evidence. Never publish an older version of anything to undo a mistake: phones refuse it. Every correction is a newer version. Say in public only what is confirmed.
 
+**Before you need it.** The commands that begin with `build/python-tuf/bin/python` use Python packages that `docs/Android_and_Release.md` installs, under "Reproduce Android builds".
+
 ## 1. A record in the indicator data is wrong
 
 A harmless file is listed, or a source has withdrawn a record. Every phone that has the data says "Review this file." about it until it gets a correction.
@@ -34,17 +36,17 @@ A harmless file is listed, or a source has withdrawn a record. Every phone that 
 5. **Publish it:**
 
    ```sh
-   python3 publisher/release/sign_feed.py publish --keys KEYS --repo REPOSITORY --bundle correction-bundle
+   build/python-tuf/bin/python publisher/release/sign_feed.py publish --keys KEYS --repo REPOSITORY --bundle correction-bundle
    ```
 
 6. **Check it as a stranger would.** On a phone that had the mistake, tap "Update now" and check the file again. The app says "No known match" and "A source withdrew a record that matched. It is no longer counted." It says so for a file that is checked by itself. A check of a folder, an archive or installed apps counts such a file as one without a match.
 7. **Put the bundled data right.** A version of the app that gets no updates keeps the mistake until a new version is released. Build the seed again from the correction, and release (`docs/Release_Checklist.md`).
 8. **Say so** in `CHANGELOG.md`, and to whoever reported it.
 
-**Practise it.** This runs the same steps with keys that it makes and deletes. It lists one harmless text by mistake, withdraws it, offers the mistake again, and shows what the app does each time. It needs the packages in `publisher/release/requirements.txt`.
+**Practise it.** This runs the same steps with keys that it makes and deletes. It lists one harmless text by mistake, withdraws it, offers the mistake again, and shows what the app does each time.
 
 ```sh
-python3 tools/withdrawal_drill.py --work NEW_DIRECTORY
+build/python-tuf/bin/python tools/withdrawal_drill.py --work NEW_DIRECTORY
 ```
 
 ## 2. A signing key of the updates is lost or exposed
@@ -83,13 +85,13 @@ If updates themselves are dangerous, take the update server off the network. Pho
 Nothing is lost. Phones go on scanning with the data they have. After 72 hours the app says "No verified update check in over 72 hours." An expired signature is refused, even if the data has not changed. As proposed, a timestamp lives for 48 hours, a snapshot for 7 days and the targets for 30 days, so the data has to be signed again before that:
 
 ```sh
-python3 publisher/release/sign_feed.py refresh --keys KEYS --repo REPOSITORY
+build/python-tuf/bin/python publisher/release/sign_feed.py refresh --keys KEYS --repo REPOSITORY
 ```
 
 That signs the snapshot and the timestamp. When the targets are about to expire, publish the bundle that is published now once more. Its generation and its content stay the same, and it gets new signatures:
 
 ```sh
-python3 publisher/release/sign_feed.py publish --keys KEYS --repo REPOSITORY --bundle PUBLISHED_BUNDLE
+build/python-tuf/bin/python publisher/release/sign_feed.py publish --keys KEYS --repo REPOSITORY --bundle PUBLISHED_BUNDLE
 ```
 
 A root.json that is about to expire needs its key holders.

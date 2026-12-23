@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,6 +44,9 @@ PASSED_ON = (
 )
 BUILD = ("--no-daemon", "--no-build-cache", "--console=plain", "-Pkotlin.compiler.execution.strategy=in-process", "-Pandroid.builder.sdkDownload=false")
 ABOUT = 'println "rehearsal: gradle ${gradle.gradleVersion}, java ${System.getProperty(\'java.runtime.version\')} (${System.getProperty(\'java.vendor\')})"\n'
+# Empty homes ask Maven Central for hundreds of files at once, and it can answer HTTP 429. Gradle asks again twice, within
+# seconds, and then fails. The build starts again after these seconds, and only what it has not downloaded yet is missing.
+RATE_LIMIT, WAITS = "Received status code 429 from server", (30, 60, 120, 240, 480)
 # Left to itself, apksigner adds JAR signature files, which Android 9 and later do not need, and changes the padding between
 # the files. The signed APK would then no longer be the reproducible one with a signing block added.
 SIGNING = ("--v1-signing-enabled", "false", "--v4-signing-enabled", "false", "--alignment-preserved", "true")
@@ -50,7 +54,9 @@ MAGIC = b"APK Sig Block 42"
 
 
 class Stop(Exception):
-    """The rehearsal cannot go on, and leaves no record."""
+    """The rehearsal cannot go on, and leaves no record. A command that failed leaves everything it printed in `output`."""
+
+    output = ""
 
 
 def signing_problems(unsigned, signed):
@@ -94,22 +100,31 @@ def run(*command, cwd=None, env=None):
     result = subprocess.run([str(part) for part in command], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     output = result.stdout.decode("utf-8", "replace")
     if result.returncode:
-        raise Stop("\n".join([*output.splitlines()[-40:], f"{Path(command[0]).name} ended with {result.returncode}"]))
+        failure = Stop("\n".join([*output.splitlines()[-40:], f"{Path(command[0]).name} ended with {result.returncode}"]))
+        failure.output = output
+        raise failure
     return output
 
 
 def build(root, commit, directory, *, zone, about):
     """Clones the commit into a directory of its own, builds both channels there, and returns the clone and Gradle's output."""
     clone = directory / "source"
-    run("git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", root, clone)
-    run("git", "-C", clone, "checkout", "--quiet", "--detach", commit)
     environment = {name: os.environ[name] for name in PASSED_ON if name in os.environ}
     environment.update(LANG="C.UTF-8", TZ=zone)
     for name, home in (("GRADLE_USER_HOME", "gradle"), ("CARGO_HOME", "cargo"), ("ANDROID_USER_HOME", "android")):
         (directory / home).mkdir()
         environment[name] = str(directory / home)
-    output = run(clone / "gradlew", *BUILD, "--init-script", about, *(f":app:assemble{channel.capitalize()}Release" for channel in CHANNELS), cwd=clone, env=environment)
-    return clone, output
+    for wait in (*WAITS, None):
+        run("git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", root, clone)
+        run("git", "-C", clone, "checkout", "--quiet", "--detach", commit)
+        try:
+            return clone, run(clone / "gradlew", *BUILD, "--init-script", about, *(f":app:assemble{channel.capitalize()}Release" for channel in CHANNELS), cwd=clone, env=environment)
+        except Stop as failure:
+            if wait is None or RATE_LIMIT not in failure.output:
+                raise
+        print(f"    a server asks for fewer downloads (HTTP 429): this build starts again, from a new clone, in {wait} s", flush=True)
+        shutil.rmtree(clone)
+        time.sleep(wait)
 
 
 def release_apk(clone, channel):
@@ -182,8 +197,8 @@ def rehearse(root, work, build_tools):
         checks += [{"channel": channel, "check": name, "problems": problems} for name, problems in zip(CHECKS, outcomes, strict=True)]
 
     manifest = check_release_apk.manifest(apks["base"], build_tools)[1]
-    time = datetime.fromtimestamp(committed, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    bom = third_party.sbom(clones[0], manifest["versionName"], commit, time).encode("utf-8")
+    when = datetime.fromtimestamp(committed, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    bom = third_party.sbom(clones[0], manifest["versionName"], commit, when).encode("utf-8")
     record = {
         "schema": SCHEMA, "what": "a rehearsal, signed with a key that was made for it and deleted; not a release", "passed": not any(check["problems"] for check in checks),
         "commit": commit, "version_name": manifest["versionName"], "version_code": manifest["versionCode"],

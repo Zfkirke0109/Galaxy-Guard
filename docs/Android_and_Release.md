@@ -54,11 +54,16 @@ Use JDK 17, JDK 21 for the app's JVM tests, Android SDK Platform 37, NDK 28.2.13
 
 ```sh
 python3 tools/verify.py
+python3 -m venv build/python-tuf
+build/python-tuf/bin/pip install --require-hashes --no-deps -r publisher/release/requirements.txt
+TUF_REFERENCE_REQUIRED=1 build/python-tuf/bin/python -m unittest tests.test_tuf_vectors tests.test_sign_feed tests.test_withdrawal_drill
 sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
 python3 tools/make_test_apks.py --check
 (cd native/tuf-bridge && rustup toolchain install)
 ./gradlew :engine:check :update:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
+
+`tools/verify.py` skips the tests that need python-tuf when it is not installed. The three commands after it install it and run those tests, as CI does.
 
 Each channel has its own APK: `app/build/outputs/apk/base/debug/app-base-debug.apk` and `app/build/outputs/apk/inventory/debug/app-inventory-debug.apk`. The instrumented-test APKs are `app/build/outputs/apk/androidTest/base/debug/app-base-debug-androidTest.apk` and `app/build/outputs/apk/androidTest/inventory/debug/app-inventory-debug-androidTest.apk`. `:app:testDebugUnitTest`, `:app:assembleDebugAndroidTest`, `:app:lintDebug` and `:app:connectedDebugAndroidTest` run their per-channel tasks for both channels; `:app:testInventoryDebugUnitTest`, for example, runs one. With a device or emulator attached, `./gradlew :app:connectedDebugAndroidTest` installs each channel in turn and runs `DocumentScanTest`, `InstalledSignersOnDeviceTest`, `TufBridgeOnDeviceTest`, `FolderScanOnDeviceTest` and `ReviewScreensTest` (issue 13.4), `NoticesOnDeviceTest` (issue 14.3), `ScanPerformanceTest` (issue 13.3) and that channel's `ChannelScopeTest`. Both channels share an application ID, so installing one replaces the other. `.github/workflows/android.yml` contains the equivalent CI build and artifact step. Its second job runs the instrumented suites of both channels, without the performance harness, on emulators with Android 9, 11, 13 and 17 and with Android 17 on 16 KiB pages, and keeps each run's record (issue 13.6). An executed green build, APK hash and device launch are the verification required for issue 01.
 

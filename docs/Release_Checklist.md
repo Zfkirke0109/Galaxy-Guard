@@ -38,7 +38,7 @@ A phone treats an app signed with another key as a stranger, so remove the stagi
    ```
 
    Read `docs/Security_and_Compliance.md` again, with its open items.
-4. **Run all checks at that commit.** The commands are in `docs/Android_and_Release.md`. Look at the results of the workflows too, the emulators included, and at the weekly scan for known vulnerabilities:
+4. **Run all checks at that commit.** `docs/Android_and_Release.md` has the commands, under "Reproduce Android builds". Look at the results of the workflows too, the emulators included, and at the weekly scan for known vulnerabilities:
 
    ```sh
    python3 tools/verify.py
@@ -59,10 +59,10 @@ A phone treats an app signed with another key as a stranger, so remove the stagi
    python3 tools/release_rehearsal.py --work NEW_DIRECTORY
    ```
 
-7. **Rehearse a correction** (`docs/Incident_Runbook.md`, section 1):
+7. **Rehearse a correction** (`docs/Incident_Runbook.md`, section 1), with the Python packages that step 4 installed:
 
    ```sh
-   python3 tools/withdrawal_drill.py --work NEW_DIRECTORY
+   build/python-tuf/bin/python tools/withdrawal_drill.py --work NEW_DIRECTORY
    ```
 
 8. **Check what you say.** State only what was measured. No accuracy has been measured, so none may be claimed (`docs/Detection_and_Accuracy.md`).

@@ -841,6 +841,17 @@ class ProjectTests(unittest.TestCase):
         self.assertIn("TUF_REFERENCE_REQUIRED=1", workflow)
         self.assertRegex(workflow, r'(?m)^          TUF_REFERENCE_REQUIRED=1 "\$RUNNER_TEMP/tuf/bin/python" -m unittest tests\.test_tuf_vectors tests\.test_sign_feed tests\.test_withdrawal_drill -v$')
 
+    def test_the_documented_checks_include_what_needs_python_tuf(self):
+        # tools/verify.py skips these tests without python-tuf. Four of them once failed for two weeks, and only CI showed it.
+        import re
+        needing = sorted(f"tests.{path.stem}" for path in (ROOT / "tests").glob("test_*.py")
+                         if 'os.environ.get("TUF_REFERENCE_REQUIRED")' in path.read_text(encoding="utf-8") and path.name != "test_reference.py")
+        self.assertIn("tests.test_sign_feed", needing)
+        for name in (".github/workflows/android.yml", "docs/Android_and_Release.md"):
+            with self.subTest(name):
+                commands = re.findall(r"TUF_REFERENCE_REQUIRED=1 \S+ -m unittest((?: tests\.\w+)+)", (ROOT / name).read_text(encoding="utf-8"))
+                self.assertEqual([needing], [sorted(command.split()) for command in commands])
+
     def test_ci_rehearses_the_withdrawal_of_a_wrong_record(self):
         # Issue 14.6: with python-tuf, and after the step that builds what the app's half of the drill needs.
         workflow = (ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")

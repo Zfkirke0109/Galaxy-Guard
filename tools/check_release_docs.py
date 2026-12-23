@@ -18,7 +18,7 @@ DOCUMENTS = ("SECURITY.md", "CHANGELOG.md", "docs/Privacy_Policy.md", "docs/Inci
 PLACEHOLDER = re.compile(r"\[MAINTAINER:\s*([^\]]*)")
 LINK = re.compile(r"\]\((?!https?://|#)([^)#\s]+)")
 NAMED = re.compile(r"`((?:[\w.-]+/)+[\w.-]+\.(?:py|md|json|toml|kts|yml|txt))`")
-COMMAND = re.compile(r"(?m)^ *python3 (\S+\.py)(.*)$")
+COMMAND = re.compile(r"(?m)^ *(?:python3|\S+/python) (\S+\.py)(.*)$")
 
 
 def open_placeholders(root):

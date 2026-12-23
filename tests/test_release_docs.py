@@ -58,6 +58,7 @@ class CheckTest(unittest.TestCase):
             # A command in a list is indented like the list, or the block would end before it.
             ("docs/Incident_Runbook.md names tools/gone.py, which is not there", "docs/Incident_Runbook.md", "1. Run it:\n\n   ```sh\n   python3 tools/gone.py\n   ```"),
             ("docs/Release_Checklist.md gives tools/act.py the option --sign, which it does not have", "docs/Release_Checklist.md", "```sh\npython3 tools/act.py --channel base --sign KEY\n```"),
+            ("docs/Release_Checklist.md gives tools/act.py the option --key, which it does not have", "docs/Release_Checklist.md", "```sh\nbuild/python-tuf/bin/python tools/act.py --key KEY\n```"),
             ("CHANGELOG.md does not start with 1.2.0, the version in app/build.gradle.kts", "CHANGELOG.md", "# Changelog\n\n## 1.1.0\n\n## 1.2.0\n"),
             ("CHANGELOG.md does not start with 1.2.0, the version in app/build.gradle.kts", "CHANGELOG.md", "# Changelog\n"),
         ):
@@ -95,6 +96,12 @@ class DocumentsTest(unittest.TestCase):
                     self.assertTrue(any(words in found for found in text[path]), text[path])
             # An address in the text itself would be one that nobody confirmed.
             self.assertEqual([], re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", read(path)), path)
+
+    def test_commands_that_need_python_tuf_use_the_python_that_has_it(self):
+        self.assertIn("\npython3 -m venv build/python-tuf\nbuild/python-tuf/bin/pip install --require-hashes --no-deps -r publisher/release/requirements.txt\n", read("docs/Android_and_Release.md"))
+        for path in ("docs/Incident_Runbook.md", "docs/Release_Checklist.md"):
+            with self.subTest(path):
+                self.assertEqual([], re.findall(r"(?m)^ *python3 (?:publisher/release/sign_feed|tools/withdrawal_drill)\.py.*$", read(path)))
 
     def test_the_privacy_policy_says_what_the_app_reads_keeps_and_sends(self):
         policy = plain(read("docs/Privacy_Policy.md"))
