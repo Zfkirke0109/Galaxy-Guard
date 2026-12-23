@@ -38,7 +38,7 @@ def csv_bytes(*values):
 class SeedTests(unittest.TestCase):
     def test_shipped_seed_is_consistent(self):
         seed = ROOT / "seed"
-        meta = json.loads((seed / "provenance.json").read_text())
+        meta = json.loads((seed / "provenance.json").read_text("utf-8"))
         normalized = (seed / "echap.sha256").read_bytes()
         digests = normalized.decode("ascii").splitlines()
         self.assertEqual(digests, sorted(set(digests)))

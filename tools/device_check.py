@@ -328,7 +328,7 @@ def passed(run):
 
 def git(repo, *args):
     try:
-        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=QUERY_TIMEOUT)
+        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace", timeout=QUERY_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return result.stdout.strip() if result.returncode == 0 else None
@@ -464,4 +464,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")  # a device's text can hold what the console cannot show
     sys.exit(main())

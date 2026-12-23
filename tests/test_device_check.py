@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 from tools import device_check  # noqa: E402
 
 SERIAL = "R5SYNTHETIC01"
+ASCII = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}  # a system whose encoding knows no other characters
 RUNNER = "com.zfkirke0109.threatscanner.test/androidx.test.runner.AndroidJUnitRunner"
 SCAN_TEST = "com.zfkirke0109.threatscanner.DocumentScanTest"
 PROPS = {
@@ -151,9 +152,9 @@ class DeviceCheckTest(unittest.TestCase):
                          "install": {"app": "Success", "tests": "Success"}, "suites": PASSED, "harness": HARNESS_PASSED}
         self.out = self.dir / "record.json"
 
-    def run_tool(self, *extra, adb=None):
+    def run_tool(self, *extra, adb=None, env=None):
         (self.dir / "scenario.json").write_text(json.dumps(self.scenario), encoding="utf-8")
-        env = dict(os.environ, FAKE_ADB_LOG=str(self.log), FAKE_ADB_SCENARIO=str(self.dir / "scenario.json"))
+        env = dict(os.environ, FAKE_ADB_LOG=str(self.log), FAKE_ADB_SCENARIO=str(self.dir / "scenario.json"), **(env or {}))
         args = [sys.executable, str(ROOT / "tools/device_check.py"), "--adb", str(adb or self.adb),
                 "--repo", str(self.repo), "--out", str(self.out), *extra]
         return subprocess.run(args, capture_output=True, text=True, env=env, timeout=120)
@@ -390,6 +391,15 @@ class DeviceCheckTest(unittest.TestCase):
                 self.assertEqual((None, None), (record["commit"], record["tree_changed"]))
                 self.assertIn("Commit: unknown", result.stdout)
 
+    def test_a_folder_name_that_the_system_s_encoding_cannot_read_does_not_end_the_run(self):
+        """Inside another repository, git answers with the folder's name, in whatever bytes it has."""
+        shutil.rmtree(self.repo / ".git")
+        subprocess.run(["git", "init", "-q", str(self.dir)], check=True)
+        self.repo = self.repo.rename(self.dir / os.fsdecode(b"\xc3\x81gnes"))
+        result = self.run_tool(env=ASCII)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIsNone(self.record()["commit"])
+
     def test_a_checkout_whose_changes_git_cannot_read_is_not_called_unchanged(self):
         (self.repo / ".git/index").write_bytes(b"no index")
         self.assertEqual(0, self.run_tool().returncode)
@@ -482,6 +492,13 @@ class DeviceCheckTest(unittest.TestCase):
         self.fresh()
         self.assertEqual(2, self.run_tool().returncode)
         self.assert_nothing_installed()
+
+    def test_a_character_the_console_cannot_show_is_printed_as_its_number(self):
+        self.scenario["props"]["ro.product.model"] = "M" * 300  # cut, and the cut marked with an ellipsis
+        result = self.run_tool(env=ASCII)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("M\\u2026, SDK 37", result.stdout)
+        self.assertTrue(self.record()["device"]["model"].endswith("M\u2026"))
 
     def test_a_verified_boot_state_the_device_does_not_report_is_said_so(self):
         """An emulator has no such property. The record keeps the empty value, as the device gave it."""
