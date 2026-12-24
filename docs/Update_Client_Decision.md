@@ -183,7 +183,7 @@ On the host (x86_64 Linux, OpenJDK 21.0.13.1), this is the peak resident memory 
 | Full refresh and fetch, `valid` step 1 | 46.6 MiB |
 | Full refresh and fetch, `root_rotation` step 1 | 46.6 MiB |
 
-The refresh and fetch adds about 2.2 MiB for the vector repository, whose files are a few KiB. The worst case is bounded by the metadata limits above plus the requested targets, which are held in memory. **On a device: not evaluated** (no emulator or device here).
+The refresh and fetch adds about 2.2 MiB for the vector repository, whose files are a few KiB. The worst case is bounded by the metadata limits above plus the requested targets, which are held in memory. **On a device: not evaluated.** The emulators that ran here since are no measure of a phone's memory.
 
 ## Licenses
 
