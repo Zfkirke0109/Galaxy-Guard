@@ -1,6 +1,6 @@
 # Update client decision (issue 03)
 
-**Decision.** The update trust implementation for the local signed-feed work in issue 06 is [tough](https://github.com/awslabs/tough) 0.24.0, behind the one-call JNI bridge in `native/tuf-bridge`. **Online activation stays off.** Issue 06 packages the bridge for arm64-v8a and x86_64 and adds the update client in `app/src/main/java/com/zfkirke0109/threatscanner/updates/`. A signed round trip exercises the client on the host, from HTTPS through the bridge into Android SQLite. Nothing in the app starts an update yet, and the app ships no production root or repository URL; those are maintainer decisions. Activation also needs bridge runs on API 28 and API 37, which could not run here (see [Open items](#open-items)).
+**Decision.** The app's update trust implementation is [tough](https://github.com/awslabs/tough) 0.24.0, behind the one-call JNI bridge in `native/tuf-bridge`. **Online activation stays off.** Issue 06 packages the bridge for arm64-v8a and x86_64 and adds the update client in `app/src/main/java/com/zfkirke0109/threatscanner/updates/`. A signed round trip exercises the client on the host, from HTTPS through the bridge into Android SQLite. Since issue 07, a build that names an update server checks it once a day and when the user asks. No build names one yet: the production root and repository URL are maintainer decisions. Activation also needs a whole signed update on a phone, which has not run (see [Open items](#open-items)).
 
 Branch `work/execution`. Every number below was produced on this branch; the commit is given where it matters. Anything not measured is marked *not evaluated*.
 
@@ -11,8 +11,8 @@ Branch `work/execution`. Every number below was produced on this branch; the com
 | Java API | `TufBridge.refreshAndFetch(shippedRoot, datastoreDir, metadataBaseUrl, targetsBaseUrl, String[] targetNames, maxTargetBytes, Fetcher)` → `byte[][]` |
 | Reference vectors | 13 vectors, 16 steps (6 accept, 10 reject): the bridge matches python-tuf 7.0.1 on all 16, including after a restart in a new JVM |
 | Upstream suite | [tuf-conformance](https://github.com/theupdateframework/tuf-conformance) at `bb7eb05`: 119 tests, 90 pass, 29 expected failures, each explained below |
-| Android | Built by `:app:tufBridgeAndroid` (issue 06): arm64-v8a 2,756,168 bytes, x86_64 3,256,744 bytes; 16 KiB-aligned; the same bytes from another checkout path; packaged uncompressed, adding 6,029,417 bytes to the debug APK |
-| Advisories | `cargo-audit` 0.23.0: none for the 143 crates in `Cargo.lock` |
+| Android | Built by `:app:tufBridgeAndroid` (issue 06). At 9539368: arm64-v8a 2,756,168 bytes, x86_64 3,256,744 bytes; 16 KiB-aligned; the same bytes from another checkout path; packaged uncompressed, adding 6,029,417 bytes to the debug APK. At 7087049: 2,756,168 and 3,256,680 bytes |
+| Advisories | On 2026-12-05 `cargo-audit` 0.23.0 found none for the 143 crates in `Cargo.lock`. The next day three were published for `serde_json`, and the update to 1.0.157 removed them. `tools/osv_scan.py` asks again since issue 14.7 |
 
 ## Evidence
 
@@ -117,8 +117,8 @@ Built with NDK 28.2.13676358 for API 28 (the app's minSdk). Results at 744cfb1:
 - **Reproducibility.** A second arm64 build in a separate target directory produced the same sha256, and so did the two at f0f71ce.
 - **Size.** The release profile uses `opt-level = "z"`. At opt-level 3 the 03.4 source built to 4,485,792 bytes for arm64 and 5,122,576 for x86_64. A day's work is a few signature checks and one hash, so the smaller library wins.
 - **Linked code.** Most of the size is aws-lc, which tough links unconditionally through `aws-lc-rs` and `rustls`, even without its `http` feature. `ring` is not linked.
-- **APK impact**: see [Packaging](#packaging-issue-06). Per-ABI delivery through an App Bundle is an issue 14 decision.
-- **32-bit ABIs** (armeabi-v7a, x86): *not built*. A device on those ABIs would have no update path and would keep the bundled seed. This is an issue 13/14 decision.
+- **APK impact**: see [Packaging](#packaging-issue-06). An App Bundle could give each phone only its own library. Nothing here has tried one (`docs/Release_Checklist.md`).
+- **32-bit ABIs** (armeabi-v7a, x86): *not built*. Android refuses to install an APK whose native libraries fit none of the phone's ABIs (`derivePackageAbi`, read in Android 9's and Android 17's source on 2026-12-24), so the app needs a phone with a 64-bit ABI. An APK built with `-PtufBridge=off` holds no native library and has no update path. Whether to support 32-bit phones is the maintainer's decision (`docs/Release_Checklist.md`).
 
 The cross-build commands are in `docs/Status.md` under checkpoint 3.
 
@@ -204,7 +204,7 @@ The Android build links 90 crates (`cargo tree --target aarch64-linux-android -e
 | `aws-lc-rs` 1.19.0: ISC AND (Apache-2.0 OR ISC) | 1 |
 | `aws-lc-sys` 0.47.0: ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 1 |
 
-All are permissive, but several require their notices in the distributed app: aws-lc, the BSD-3-Clause and ISC crates, and the Unicode data. Issue 14 must generate the third-party notices from `Cargo.lock` and ship them with the APK.
+All are permissive, but several require their notices in the distributed app: aws-lc, the BSD-3-Clause and ISC crates, and the Unicode data. Since issue 14.3 the APK holds them: `tools/third_party.py` writes `third_party/NOTICES.txt` from what Cargo and Gradle report.
 
 ## Rejected alternatives
 
@@ -219,7 +219,7 @@ All are permissive, but several require their notices in the distributed app: aw
 ## Open items
 
 - **API 28 and API 37 runs.** `TufBridgeOnDeviceTest` has passed on emulators of both (above). It loads the library and calls it, but it refreshes nothing. A whole signed refresh, and the repeat after a restart, have run on the host only: on a device they need an update server that it reaches over HTTPS. The arm64-v8a library has not run at all, and needs a phone.
-- **Clock recovery (issue 07).** A backward clock defers an update as `Deferred(CLOCK)`, so issue 07 can show an actionable message. A clock that once jumped forward still blocks updates until real time catches up, so recovery needs a design.
+- **Clock recovery.** A backward clock defers an update as `Deferred(CLOCK)`, and since issue 07 the app then asks the user to check the date and time. tough stores the time at the start of every refresh, before it verifies anything (`Datastore::system_time`). So one check while the clock ran ahead, even one that failed, stops all updates until the real time has caught up, or until the user clears the app's storage. Scans go on with the data that is there. Recovery needs a design before updates go live.
 - **Production trust (issue 14).** No production root, keys or repository URL exist. Creating them, and the signing service, are maintainer decisions.
 - **Closed in issue 06.** Each of these is done:
   - packaging and the CI cross-build (9539368);

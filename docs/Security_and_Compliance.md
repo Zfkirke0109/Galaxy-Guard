@@ -79,7 +79,7 @@ Formal certification needs an external assessor and is the maintainer's decision
 
 ## Open items
 
-1. **Recents and screenshots.** The recents screen can show the last result to anyone who can open the phone. Since issue 11.3 that includes the details screen, which lists every name a result holds, and the report preview. On Android 13 and later, `Activity.setRecentsScreenshotEnabled(false)` hides it from recents while users can still take screenshots; `FLAG_SECURE` blocks both. This is a product decision that matters for users whose phone someone else can access.
+1. **Recents and screenshots.** The recents screen can show the last result to anyone who can open the phone. Since issue 11.3 that includes the details screen, which lists the names a result holds, and the report preview. On Android 13 and later, `Activity.setRecentsScreenshotEnabled(false)` hides it from recents while users can still take screenshots; `FLAG_SECURE` blocks both. This is a product decision that matters for users whose phone someone else can access.
 2. **`minSdk` 28** (MASVS-CODE-1).
 3. **Private vulnerability reports.** `SECURITY.md` sends reporters to GitHub's private form, which the maintainer has to switch on, and leaves open who answers them, and how soon.
 4. **What only the maintainer can fill in.** `python3 tools/check_release_docs.py` lists every open place in `SECURITY.md`, the privacy policy, the incident runbook and the release checklist: names, contacts, addresses and the owners of keys.

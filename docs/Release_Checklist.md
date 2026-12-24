@@ -10,6 +10,8 @@ For the maintainer. Everything that can be prepared without your keys, accounts 
 | Where to publish: Google Play, another store, or the APK itself | It decides which channel can go where, and who holds the signing key. |
 | The app's signing key, and who has access to it | It cannot be replaced freely later (`docs/Incident_Runbook.md`, section 3). |
 | The app's icon | It has none yet, so Android shows a default one. |
+| Whether 32-bit phones matter | The app holds its update library for 64-bit phones only, and Android refuses to install it on a phone that has no 64-bit ABI (`docs/Update_Client_Decision.md`). |
+| What a phone does whose clock once ran ahead | If an update check ran in that time, the phone takes no update until the real time has caught up, or until its owner clears the app's storage. This matters once there is an update server (`docs/Update_Client_Decision.md`, open items). |
 | The update server, its address, and the keys that sign the updates | `docs/Daily_Updates.md`, section 4. Without them, a release scans with the data that comes with it. |
 | The contacts in `SECURITY.md`, `docs/Privacy_Policy.md` and `docs/Incident_Runbook.md` | People have to reach you. |
 

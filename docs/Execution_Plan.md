@@ -442,6 +442,7 @@ The drill showed a gap. The store kept withdrawals, but nothing in the app read 
 8. Privacy policy, security contact, incident owner, corrections endpoint.
 9. AGP minor-version upgrades beyond 9.3.x.
 10. Owner-device testing on the S26 Ultra (ADB attachment, installation, cleanup).
+11. Support for phones without a 64-bit ABI. The update library is built for two 64-bit ABIs only, so Android refuses to install the app there (`docs/Update_Client_Decision.md`).
 
 ## 11. Release operations and rollback
 

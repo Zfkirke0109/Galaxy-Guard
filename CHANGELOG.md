@@ -4,7 +4,7 @@ Versions of the app, newest first. The indicator data has its own versions, call
 
 ## 0.1.0-dev (not released)
 
-What the app can do so far. Nothing has been released, and no accuracy is claimed.
+What the app can do so far. Nothing has been released, and no accuracy is claimed. It needs Android 9 or later on a 64-bit phone.
 
 - **Files.** Checks a file you choose against 3,228 exact SHA-256 indicators of surveillance apps from Échap, on the phone. A result says what was checked, against which data, and when a file was not read to its end.
 - **APK files.** Names who signed an APK you choose, as Android would verify it.
