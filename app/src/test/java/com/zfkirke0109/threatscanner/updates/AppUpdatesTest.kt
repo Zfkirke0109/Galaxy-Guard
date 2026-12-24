@@ -1,6 +1,9 @@
 package com.zfkirke0109.threatscanner.updates
 
+import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.os.Looper
 import androidx.work.Configuration
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
@@ -27,6 +30,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 /**
  * Issue 07: the app's update client. A build without a repository schedules nothing. A configured build schedules
@@ -84,6 +88,8 @@ class AppUpdatesTest {
             assertEquals(name, emptyList<WorkInfo>(), work.getWorkInfosForUniqueWork(name).get())
         }
         assertNull(updates.status.read().enabledAt)
+        val receivers = shadowOf(context as Application).registeredReceivers
+        assertFalse(receivers.any { it.intentFilter.hasAction(Intent.ACTION_TIME_CHANGED) })
     }
 
     @Test
@@ -96,6 +102,41 @@ class AppUpdatesTest {
         assertEquals(WorkInfo.State.ENQUEUED, daily().state)
         // The 72-hour warning counts from the first start, not the latest.
         assertEquals(START, updates.status.read().enabledAt)
+    }
+
+    @Test
+    fun theNextStartUpdatesAgainAfterACheckWhileTheClockRanAhead() {
+        checkTenYearsAhead()
+        server.serve(FIXTURES.resolve("step-3"))
+        updates.start { work }
+        assertEquals(START.toEpochMilli(), daily().nextScheduleTimeMillis)
+        assertEquals(START, updates.status.read().enabledAt)
+        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(daily().id)
+        assertEquals(3L, store.active()!!.generation)
+        assertEquals(UpdateStatus.Attempt(START, UpdateStatus.Outcome.ACTIVATED, null), updates.status.read().lastAttempt)
+    }
+
+    /** Android can keep the app's process for days, so its next start may be too late. */
+    @Test
+    fun settingTheClockRightPlansTheNextCheckAnew() {
+        checkTenYearsAhead()
+        updates.settings.unmeteredOnly = true
+        context.sendBroadcast(Intent(Intent.ACTION_TIME_CHANGED))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(START.toEpochMilli(), daily().nextScheduleTimeMillis)
+        assertEquals(NetworkType.UNMETERED, daily().constraints.requiredNetworkType)
+        assertEquals(START, updates.status.read().enabledAt)
+    }
+
+    /** The first start and its check, while the clock runs ahead. Then the clock is right again. */
+    private fun checkTenYearsAhead() {
+        now = START + Duration.ofDays(3650)
+        server.serve(FIXTURES.resolve("step-1"))
+        updates.start { work }
+        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(daily().id)
+        assertEquals(2L, store.active()!!.generation)
+        now = START
+        assertEquals((START + Duration.ofDays(3651)).toEpochMilli(), daily().nextScheduleTimeMillis)
     }
 
     @Test

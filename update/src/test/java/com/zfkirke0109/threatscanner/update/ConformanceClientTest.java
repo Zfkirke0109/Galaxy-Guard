@@ -44,12 +44,13 @@ public class ConformanceClientTest {
         Files.writeString(datastore.resolve("root.json"), "root 2");
         Files.writeString(datastore.resolve("timestamp.json"), "timestamp");
         Files.writeString(datastore.resolve("latest_known_time.json"), "time");
+        Files.writeString(datastore.resolve("verified_time"), "time");
         Files.writeString(metadata.resolve("snapshot.json"), "stale");
         ConformanceClient.mirror(datastore, metadata);
 
         assertArrayEquals(new String[] {"root.json", "timestamp.json"}, jsonFiles(metadata));
         assertEquals("root 2", Files.readString(metadata.resolve("root.json")));
-        assertTrue(Files.exists(datastore.resolve("latest_known_time.json")));
+        assertFalse(Files.exists(metadata.resolve("verified_time")));
     }
 
     /** The suite gives several calls the same time, so one can start at a time before the last one ended. */
@@ -57,7 +58,7 @@ public class ConformanceClientTest {
     public void aCallWaitsUntilTheClockHasPassedTheLastOne() throws Exception {
         Path valid = VectorSteps.vectors().resolve("valid");
         String metadata = tmp.newFolder("metadata").toString();
-        Path stored = Path.of(metadata, ".bridge", "datastore", "latest_known_time.json");
+        Path stored = Path.of(metadata, ".bridge", "datastore", "verified_time");
         HttpServer server = serve(valid.resolve("step-1"));
         try {
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/metadata/";

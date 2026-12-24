@@ -7,12 +7,16 @@ import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.Worker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.Executor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,6 +35,9 @@ class UpdateSchedulerTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private var now = START
     private var outcome: () -> ListenableWorker.Result = { ListenableWorker.Result.success() }
+
+    /** While set, a check runs until the test ends it. */
+    private var running: ListenableFuture<ListenableWorker.Result>? = null
     private var runs = 0
     private lateinit var work: WorkManager
 
@@ -38,10 +45,10 @@ class UpdateSchedulerTest {
     fun start() {
         val factory = object : WorkerFactory() {
             override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
-                object : Worker(appContext, workerParameters) {
-                    override fun doWork(): Result {
+                object : ListenableWorker(appContext, workerParameters) {
+                    override fun startWork(): ListenableFuture<Result> {
                         runs++
-                        return outcome()
+                        return running ?: Futures.immediateFuture(outcome())
                     }
                 }
         }
@@ -95,6 +102,87 @@ class UpdateSchedulerTest {
         now += Duration.ofHours(1).toMillis()
         UpdateScheduler.schedule(work, unmeteredOnly = false).result.get()
         assertEquals(next, daily().nextScheduleTimeMillis)
+    }
+
+    /**
+     * WorkManager counts from the phone's clock when a check ends, and refuses to run the next one before its time. So
+     * a daily check while the clock ran ahead puts off the next one until that time has come.
+     */
+    @Test
+    fun aDailyCheckPutOffByAClockThatRanAheadIsPlannedAnew() {
+        now = START + Duration.ofDays(3650).toMillis()
+        UpdateScheduler.schedule(work, unmeteredOnly = false).result.get()
+        val driver = WorkManagerTestInitHelper.getTestDriver(context)!!
+        driver.setAllConstraintsMet(daily().id)
+        assertEquals(1, runs)
+        // The clock is right again, and the next check still waits for a day ten years ahead.
+        now = START
+        assertEquals(START + Duration.ofDays(3651).toMillis(), daily().nextScheduleTimeMillis)
+
+        UpdateScheduler.replan(work, unmeteredOnly = true, now = Instant.ofEpochMilli(now))
+        assertEquals(WorkInfo.State.ENQUEUED, daily().state)
+        assertEquals(now, daily().nextScheduleTimeMillis)
+        assertEquals(NetworkType.UNMETERED, daily().constraints.requiredNetworkType)
+        assertTrue(daily().constraints.requiresBatteryNotLow())
+        driver.setAllConstraintsMet(daily().id)
+        assertEquals(2, runs)
+        assertEquals(now + Duration.ofHours(24).toMillis(), daily().nextScheduleTimeMillis)
+    }
+
+    /** After a restart, WorkManager also makes a waiting manual check wait for the time at which it was requested. */
+    @Test
+    fun aManualCheckRequestedWhileTheClockRanAheadIsRequestedAnew() {
+        now = START + Duration.ofDays(3650).toMillis()
+        UpdateScheduler.requestNow(work, unmeteredOnly = false).result.get()
+        now = START
+        assertEquals(START + Duration.ofDays(3650).toMillis(), manual().nextScheduleTimeMillis)
+
+        UpdateScheduler.replan(work, unmeteredOnly = true, now = Instant.ofEpochMilli(now))
+        assertEquals(WorkInfo.State.ENQUEUED, manual().state)
+        assertEquals(now, manual().nextScheduleTimeMillis)
+        assertEquals(NetworkType.UNMETERED, manual().constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun whatTheAppPlansItselfIsNotPlannedAnew() {
+        UpdateScheduler.replan(work, unmeteredOnly = false, now = Instant.ofEpochMilli(now))
+        for (name in listOf(UpdateScheduler.DAILY, UpdateScheduler.NOW)) {
+            assertEquals(name, emptyList<WorkInfo>(), work.getWorkInfosForUniqueWork(name).get())
+        }
+        UpdateScheduler.schedule(work, unmeteredOnly = false).result.get()
+        UpdateScheduler.requestNow(work, unmeteredOnly = false).result.get()
+        val planned = daily().id to manual().id
+        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(daily().id)
+        // Right after a daily check, the next one is as far ahead as any is planned.
+        assertEquals(now + UpdateScheduler.INTERVAL.toMillis(), daily().nextScheduleTimeMillis)
+        for (later in listOf(Duration.ZERO, Duration.ofHours(1), Duration.ofDays(3650))) {
+            UpdateScheduler.replan(work, unmeteredOnly = false, now = Instant.ofEpochMilli(now) + later)
+            assertEquals("$later", planned, daily().id to manual().id)
+        }
+    }
+
+    @Test
+    fun aPlanThatCannotBeReadIsLeftAsItIs() {
+        // WorkManager's futures pass a listener's checked exception on, which would end the app. Guava's do not.
+        val failed = Futures.immediateFailedFuture<List<WorkInfo>>(IllegalStateException("disk I/O error"))
+        val unreadable = object : ListenableFuture<List<WorkInfo>> by failed {
+            override fun addListener(listener: Runnable, executor: Executor) = executor.execute(listener)
+        }
+        UpdateScheduler.ifLaterThan(Instant.EPOCH, unreadable) { error("planned anew") }
+    }
+
+    @Test
+    fun aRunningCheckIsNotPlannedAnew() {
+        val end = SettableFuture.create<ListenableWorker.Result>().also { running = it }
+        UpdateScheduler.schedule(work, unmeteredOnly = false).result.get()
+        val id = daily().id
+        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(id)
+        assertEquals(WorkInfo.State.RUNNING, daily().state)
+        UpdateScheduler.replan(work, unmeteredOnly = false, now = Instant.ofEpochMilli(0))
+        assertEquals(id to WorkInfo.State.RUNNING, daily().let { it.id to it.state })
+        end.set(ListenableWorker.Result.success())
+        assertEquals(id to WorkInfo.State.ENQUEUED, daily().let { it.id to it.state })
+        assertEquals(1, runs)
     }
 
     @Test
@@ -154,6 +242,8 @@ class UpdateSchedulerTest {
     }
 
     private fun daily(): WorkInfo = work.getWorkInfosForUniqueWork(UpdateScheduler.DAILY).get().single()
+
+    private fun manual(): WorkInfo = work.getWorkInfosForUniqueWork(UpdateScheduler.NOW).get().single()
 
     private companion object {
         const val START = 1_796_000_000_000L

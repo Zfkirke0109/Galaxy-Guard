@@ -30,8 +30,8 @@ import java.util.Set;
  *       files there are mirrored into {@code METADATA_DIR}, which is what the suite inspects.
  *   <li>The bridge takes https base URLs only. This client passes fixed https URLs, and its fetcher maps them onto
  *       the suite's local http server.
- *   <li>The suite can give several calls the same time, so one can start at a time before the last one ended. The
- *       bridge refuses a clock that went back, so this client first waits until its clock has caught up.
+ *   <li>The suite can give several calls the same time, so a refresh can begin at a time before the last one did.
+ *       The bridge refuses a clock that went back, so this client first waits until its clock has caught up.
  * </ul>
  */
 public final class ConformanceClient {
@@ -107,7 +107,7 @@ public final class ConformanceClient {
     private static byte[][] fetch(Path shippedRoot, Path datastore, Path metadataDir, String metadataUrl,
             String targetBaseUrl, List<String> names) throws IOException, InterruptedException, TufBridge.TufException {
         System.load(System.getProperty("tuf.bridge.library"));
-        awaitLastKnownTime(datastore);
+        awaitVerifiedTime(datastore);
         try {
             return TufBridge.refreshAndFetch(Files.readAllBytes(shippedRoot), datastore.toString(), METADATA,
                     TARGETS, names.toArray(new String[0]), MAX_TARGET_BYTES, fetcher(metadataUrl, targetBaseUrl));
@@ -116,8 +116,8 @@ public final class ConformanceClient {
         }
     }
 
-    private static void awaitLastKnownTime(Path datastore) throws IOException, InterruptedException {
-        Path stored = datastore.resolve("latest_known_time.json");
+    private static void awaitVerifiedTime(Path datastore) throws IOException, InterruptedException {
+        Path stored = datastore.resolve("verified_time");
         if (!Files.exists(stored)) {
             return;
         }

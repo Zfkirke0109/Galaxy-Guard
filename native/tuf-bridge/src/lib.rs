@@ -5,9 +5,11 @@
 //! goes through a Java `TufBridge.Fetcher` supplied by the caller, so the app keeps its own network policy, and
 //! nothing in this library opens a connection. Trusted metadata persists in the caller's datastore directory,
 //! which tough uses for rollback and freeze checks; the newest verified root there is the anchor for the next
-//! refresh, so a client never falls back to an older root after a restart.
+//! refresh, so a client never falls back to an older root after a restart. A clock that went back is judged by the
+//! last refresh that verified, not by the last one that was tried.
 
 use std::fmt;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,9 +50,9 @@ enum Failure {
     Rejected(ToughError),
     /// Trusted metadata has expired: a freeze attack, or a repository that stopped re-signing.
     Expired(ToughError),
-    /// The device clock reads earlier than a time this datastore has already seen.
+    /// The device clock reads earlier than it did when the last refresh that verified began.
     Clock(ToughError),
-    /// The local runtime could not start.
+    /// The local runtime could not start, or the time of the last verified refresh could not be read or kept.
     Internal(String),
 }
 
@@ -221,6 +223,37 @@ fn anchor(shipped: &[u8], datastore: &Path) -> Vec<u8> {
     }
 }
 
+/// The file in which tough notes the time at the start of every refresh, before it has verified anything. It refuses
+/// a clock that reads earlier than the time in there.
+const NOTED_TIME: &str = "latest_known_time.json";
+
+/// When the last refresh that verified began. tough keeps every role as `NAME.json`, so no role has this file name.
+const VERIFIED_TIME: &str = "verified_time";
+
+/// Puts tough's note back to the last refresh that verified, or removes it if none has. Otherwise one refresh while
+/// the clock ran ahead, even one that failed, would stop all later ones until that time had come. Metadata verify
+/// only until they expire, so a clock that ran ahead holds later refreshes back until then at most.
+fn restore_verified_time(datastore: &Path) -> io::Result<()> {
+    let noted = datastore.join(NOTED_TIME);
+    match std::fs::read(datastore.join(VERIFIED_TIME)) {
+        Ok(time) => std::fs::write(noted, time),
+        Err(error) if error.kind() == ErrorKind::NotFound => match std::fs::remove_file(noted) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+/// Keeps the time tough noted for a refresh whose metadata have verified. It is a copy, because tough compares the
+/// clock with its own file again for every target. The file is replaced as a whole, so a process that ends here leaves
+/// either time, not half of one.
+fn keep_verified_time(datastore: &Path) -> io::Result<()> {
+    let partial = datastore.join(format!("{VERIFIED_TIME}.partial"));
+    std::fs::copy(datastore.join(NOTED_TIME), &partial)?;
+    std::fs::rename(partial, datastore.join(VERIFIED_TIME))
+}
+
 /// The failure kind of a tough error. A failed fetcher decides first, because tough reports some verification
 /// failures (a target longer than its listing) as transport errors.
 fn classify(error: ToughError, fetcher_failed: bool) -> Failure {
@@ -247,17 +280,20 @@ fn refresh_and_fetch(request: Request, transport: JavaTransport) -> Result<Vec<V
         .map_err(|e| Failure::Internal(format!("runtime: {e}")))?;
     std::fs::create_dir_all(&request.datastore)
         .map_err(|e| Failure::InvalidArgument(format!("datastore {}: {e}", request.datastore.display())))?;
+    let time_failure = |e: io::Error| Failure::Internal(format!("time of the last verified refresh: {e}"));
+    restore_verified_time(&request.datastore).map_err(time_failure)?;
     let root = anchor(&request.shipped_root, &request.datastore);
     let fetcher_failed = Arc::clone(&transport.failed);
     let failure = |error: ToughError| classify(error, fetcher_failed.load(Ordering::Relaxed));
     runtime.block_on(async {
         let repository = RepositoryLoader::new(&root, request.metadata_base_url, request.targets_base_url)
             .transport(transport)
-            .datastore(request.datastore)
+            .datastore(&request.datastore)
             .limits(LIMITS)
             .load()
             .await
             .map_err(failure)?;
+        keep_verified_time(&request.datastore).map_err(time_failure)?;
         // Every target is listed and within the cap before anything is downloaded. find_target walks
         // delegations the way read_target does.
         for target in &request.targets {

@@ -2,6 +2,7 @@ package com.zfkirke0109.threatscanner.update;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -22,6 +23,11 @@ import org.junit.rules.TemporaryFolder;
 
 /** Issue 03.2: the tough bridge reaches the python-tuf reference outcome for every vector step. */
 public class TufBridgeVectorTest {
+    /** The bridge's own file, and the one tough writes before it has verified anything. */
+    private static final String VERIFIED_TIME = "verified_time";
+    private static final String NOTED_TIME = "latest_known_time.json";
+    private static final String NOT_YET = "\"2999-01-01T00:00:00Z\"";
+
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
 
     @BeforeClass
@@ -75,18 +81,106 @@ public class TufBridgeVectorTest {
     }
 
     @Test
-    public void aClockBehindTheLastKnownTimeIsItsOwnFailure() throws Exception {
-        // tough records the latest time it has seen; a device clock earlier than that cannot verify freshness.
+    public void aClockBehindTheLastVerifiedRefreshIsItsOwnFailure() throws Exception {
+        // The bridge keeps the time of the last refresh that verified; a clock earlier than that cannot verify freshness.
         Path valid = VectorSteps.vectors().resolve("valid");
         byte[] root = Files.readAllBytes(valid.resolve("trusted_root.json"));
         Path store = tmp.newFolder().toPath();
         TufBridge.Fetcher fetcher = VectorSteps.fetcher(valid.resolve("step-1"), new AtomicInteger());
+        Instant before = Instant.now();
         refresh(root, store, fetcher);
-        Path known = store.resolve("latest_known_time.json");
-        String text = Files.readString(known);
-        assertTrue(text, text.matches("\"[0-9]{4}-[^\"]+\"\\s*"));
-        Files.writeString(known, "\"2999" + text.substring(5));
+        Path verified = store.resolve(VERIFIED_TIME);
+        String text = Files.readString(verified);
+        Instant time = Instant.parse(text.replace("\"", ""));
+        assertTrue(text, !time.isBefore(before) && !time.isAfter(Instant.now()));
+        assertEquals("tough's own file stays for the rest of the refresh", text, Files.readString(store.resolve(NOTED_TIME)));
+        Files.writeString(verified, NOT_YET);
         assertKind("clock", () -> refresh(root, store, fetcher));
+        assertEquals(NOT_YET, Files.readString(verified));
+    }
+
+    /**
+     * tough notes the time at the start of every refresh. One that began while the clock ran ahead, and then failed or
+     * was cut off, leaves a time there that has not come yet. It must not stop the refreshes after it.
+     */
+    @Test
+    public void aTimeThatNoRefreshVerifiedDoesNotCount() throws Exception {
+        Path valid = VectorSteps.vectors().resolve("valid");
+        byte[] root = Files.readAllBytes(valid.resolve("trusted_root.json"));
+        Path store = tmp.newFolder().toPath();
+        TufBridge.Fetcher fetcher = VectorSteps.fetcher(valid.resolve("step-1"), new AtomicInteger());
+        Path noted = store.resolve(NOTED_TIME);
+        // Before anything has verified, and after.
+        for (int i = 0; i < 2; i++) {
+            Files.writeString(noted, NOT_YET);
+            refresh(root, store, fetcher);
+        }
+    }
+
+    @Test
+    public void onlyMetadataThatVerifiedMoveTheVerifiedTime() throws Exception {
+        byte[] root = Files.readAllBytes(VectorSteps.vectors().resolve("timestamp_rollback/trusted_root.json"));
+        Path store = tmp.newFolder().toPath();
+        Path verified = store.resolve(VERIFIED_TIME);
+        TufBridge.Fetcher offline = (url, max) -> {
+            throw new IOException("network down");
+        };
+        assertKind("transport", () -> refresh(root, store, offline));
+        assertFalse(Files.exists(verified));
+
+        VectorSteps.Step accepted = VectorSteps.find("timestamp_rollback", 1);
+        assertEquals(accepted.expected(), VectorSteps.run(accepted, store));
+        String first = Files.readString(verified);
+        assertKind("transport", () -> refresh(root, store, offline));
+        assertEquals("reject rejected", VectorSteps.run(VectorSteps.find("timestamp_rollback", 2), store));
+        assertEquals(first, Files.readString(verified));
+
+        assertEquals(accepted.expected(), VectorSteps.run(accepted, store));
+        assertTrue(first, first.compareTo(Files.readString(verified)) < 0);
+        // A target that fails takes nothing back: the metadata that list it verified.
+        Path other = tmp.newFolder().toPath();
+        assertEquals("reject rejected", VectorSteps.run(VectorSteps.find("target_hash_mismatch", 1), other));
+        assertTrue(Files.exists(other.resolve(VERIFIED_TIME)));
+    }
+
+    /** A phone that lost power while the file was written must not lose its updates. */
+    @Test
+    public void aVerifiedTimeCutShortIsWrittenAgain() throws Exception {
+        Path valid = VectorSteps.vectors().resolve("valid");
+        byte[] root = Files.readAllBytes(valid.resolve("trusted_root.json"));
+        Path store = tmp.newFolder().toPath();
+        Path verified = store.resolve(VERIFIED_TIME);
+        for (String cut : List.of("", "\"2999-01-")) {
+            Files.writeString(verified, cut);
+            refresh(root, store, VectorSteps.fetcher(valid.resolve("step-1"), new AtomicInteger()));
+            assertTrue(cut, Instant.parse(Files.readString(verified).replace("\"", "")).isBefore(Instant.now()));
+        }
+    }
+
+    @Test
+    public void aVerifiedTimeThatCannotBeReadFailsTheRefresh() throws Exception {
+        // Taking it for absent would drop the check against a clock that went back. A link to itself cannot be read,
+        // not even by root, while a new file could take its place.
+        Path valid = VectorSteps.vectors().resolve("valid");
+        byte[] root = Files.readAllBytes(valid.resolve("trusted_root.json"));
+        Path store = tmp.newFolder().toPath();
+        AtomicInteger calls = new AtomicInteger();
+        Files.createSymbolicLink(store.resolve(VERIFIED_TIME), Path.of(VERIFIED_TIME));
+        assertKind("internal", () -> refresh(root, store, VectorSteps.fetcher(valid.resolve("step-1"), calls)));
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    public void aVerifiedTimeThatCannotBeKeptFailsTheRefresh() throws Exception {
+        // Without it, a later refresh could not tell that the clock went back.
+        Path valid = VectorSteps.vectors().resolve("valid");
+        byte[] root = Files.readAllBytes(valid.resolve("trusted_root.json"));
+        TufBridge.Fetcher fetcher = VectorSteps.fetcher(valid.resolve("step-1"), new AtomicInteger());
+        for (String inTheWay : List.of(VERIFIED_TIME, VERIFIED_TIME + ".partial", NOTED_TIME)) {
+            Path store = tmp.newFolder().toPath();
+            Files.createDirectories(store.resolve(inTheWay).resolve("full"));
+            assertKind("internal", () -> refresh(root, store, fetcher));
+        }
     }
 
     @Test

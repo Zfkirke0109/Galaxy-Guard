@@ -120,9 +120,20 @@ class SignedUpdateRoundTripTest {
     fun aClockBehindTheLastVerifiedTimeIsDeferred() {
         val updates = UpdateRepository(store, repository())
         assertEquals(UpdateResult.Activated(2, "2026-12-01T00:00:00Z", UNTIL), step(updates, 1))
-        datastore.resolve("latest_known_time.json").writeText("\"2999-01-01T00:00:00Z\"")
+        datastore.resolve("verified_time").writeText("\"2999-01-01T00:00:00Z\"")
         assertEquals(UpdateResult.Deferred(DeferReason.CLOCK), step(updates, 3))
         assertEquals(2L, store.active()!!.generation)
+    }
+
+    /** A check that began while the clock ran ahead, and then failed or was cut off, leaves a time that has not come yet. */
+    @Test
+    fun aCheckWhileTheClockRanAheadDoesNotStopTheNextOne() {
+        val updates = UpdateRepository(store, repository())
+        val noted = datastore.resolve("latest_known_time.json")
+        noted.writeText("\"2999-01-01T00:00:00Z\"")
+        assertEquals(UpdateResult.Activated(2, "2026-12-01T00:00:00Z", UNTIL), step(updates, 1))
+        noted.writeText("\"2999-01-01T00:00:00Z\"")
+        assertEquals(UpdateResult.Activated(3, "2026-12-02T00:00:00Z", UNTIL), step(updates, 3))
     }
 
     /**

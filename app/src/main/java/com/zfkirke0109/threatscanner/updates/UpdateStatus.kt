@@ -63,12 +63,14 @@ class UpdateStatusStore(private val prefs: SharedPreferences) {
     }
 
     /**
-     * Records when this install first scheduled checks; later calls keep the first time. The app calls it at
-     * start, so it writes in the background: if that write is lost, the next start records a later time.
+     * Records when this install first scheduled checks. Later calls keep the first time, unless it has not come yet:
+     * then the clock ran ahead, and the 72-hour warning would wait for it. The app calls this at start, so it writes
+     * in the background: if that write is lost, the next start records a later time.
      */
     @Synchronized
     fun markEnabled(at: Instant) {
-        if (!prefs.contains(ENABLED_AT)) prefs.edit { putLong(ENABLED_AT, at.toEpochMilli()) }
+        val first = instant(ENABLED_AT)
+        if (first == null || first > at) prefs.edit { putLong(ENABLED_AT, at.toEpochMilli()) }
     }
 
     private fun instant(key: String): Instant? = if (prefs.contains(key)) Instant.ofEpochMilli(prefs.getLong(key, 0)) else null

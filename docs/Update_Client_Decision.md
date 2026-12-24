@@ -40,7 +40,7 @@ Every bridge rejection reports `rejected`, apart from `not_listed` for the unlis
 
 ### Upstream conformance suite (03.6)
 
-`ConformanceClient` implements the suite's [client CLI](https://github.com/theupdateframework/tuf-conformance/blob/main/CLIENT-CLI.md) on `TufBridge`, so the suite drives the same JNI path the app will use. The bridge datastore lives in `METADATA_DIR/.bridge`, and its role files are mirrored for the suite after every call. The fetcher maps the bridge's fixed https URLs onto the suite's local server. The suite can give several calls of one test the same time, so a call can start at a time before the last one ended, which tough refuses ("Clock rollback" below). Since 2026-12-23 the client therefore waits until its clock has passed the time that the last call stored, if that is less than 30 seconds ahead. Without the wait, 2 of 30 repeated runs of the suite's static repositories failed; with it, none of 100 did.
+`ConformanceClient` implements the suite's [client CLI](https://github.com/theupdateframework/tuf-conformance/blob/main/CLIENT-CLI.md) on `TufBridge`, so the suite drives the same JNI path the app will use. The bridge datastore lives in `METADATA_DIR/.bridge`, and its role files are mirrored for the suite after every call. The fetcher maps the bridge's fixed https URLs onto the suite's local server. The suite can give several calls of one test the same time, so a refresh can begin at a time before the last one did, which the bridge refuses ("Clock rollback" below). Since 2026-12-23 the client therefore waits until its clock has passed the time that the bridge stored, if that is less than 30 seconds ahead. Without the wait, 2 of 30 repeated runs of the suite's static repositories failed; with it, none of 100 did.
 
 ```
 ./gradlew :update:conformanceClient
@@ -90,7 +90,7 @@ In 28 of the 29 cases tough refuses something, lacks an optional feature, or mak
 | Consistent snapshots | All vectors; suite default. Flat names only (above). |
 | Delegations | 6 of 23 delegation tests pass: basic, single-level, two-level, a cyclic graph, two roles delegating to a third with different paths, and a cached role checked against its current delegator. The other 17 are the loading and validation differences above. Not used in v1. |
 | Persistent trusted metadata | Datastore under the app's directory; persisted-root anchor (below) |
-| Clock rollback | tough refuses a refresh when the clock reads earlier than its stored `latest_known_time.json` |
+| Clock rollback | tough refuses a refresh when the clock reads earlier than its stored `latest_known_time.json`. The bridge decides which time stands there (below). |
 
 ## What the bridge adds to tough
 
@@ -102,6 +102,11 @@ These are integration requirements found while testing; each has a test.
 4. **Bounds.** Metadata limits of root 256 KiB, timestamp 64 KiB, snapshot 1 MiB, targets 4 MiB and 32 root updates. The caller's per-target cap is checked against the trusted listing before any target is downloaded (`aTargetOverTheCallersCapIsNotDownloaded`). A fetcher reply over its cap fails (`anOversizedResponseIsRefused`).
 5. **Network stays in the app.** tough's `http` feature is off, and every download goes through the Java `Fetcher`, so host policy, redirects, timeouts and caps are the app's. Base URLs must be https.
 6. **One trusted state for several targets.** One call refreshes once and returns each requested target, and an empty list only refreshes (`severalTargetsShareOneRefresh`, `anEmptyTargetListOnlyRefreshes`). Issue 06 reads a catalog and its record files this way.
+7. **Only a refresh that verified sets the time** (2026-12-24). tough stores the time at the start of every refresh, before it has verified anything (`Datastore::system_time`), and refuses an earlier clock from then on. So one refresh while the clock ran ahead, even one that failed, stopped all later ones until the real time had caught up. The bridge keeps the time of the last refresh whose metadata verified in a file of its own, `verified_time`, and puts tough's file back to it before each refresh.
+   - A refresh that found no server, was cut off or was refused leaves no time that counts (`aTimeThatNoRefreshVerifiedDoesNotCount`, `onlyMetadataThatVerifiedMoveTheVerifiedTime`).
+   - Metadata verify only until they expire. So a clock that ran ahead can hold later refreshes back until that expiry at most, which for this project's feed is 48 hours after the timestamp was signed (`LIFETIMES` in `publisher/release/sign_feed.py`).
+   - The price: a clock that is set back is refused when it reads earlier than the last refresh that verified, and no longer when it reads earlier than the last one tried. The checks against older versions never used the time.
+   - If the file cannot be read or written, the refresh fails as `internal` (`aVerifiedTimeThatCannotBeReadFailsTheRefresh`, `aVerifiedTimeThatCannotBeKeptFailsTheRefresh`).
 
 ## Android builds (03.4)
 
@@ -219,7 +224,6 @@ All are permissive, but several require their notices in the distributed app: aw
 ## Open items
 
 - **API 28 and API 37 runs.** `TufBridgeOnDeviceTest` has passed on emulators of both (above). It loads the library and calls it, but it refreshes nothing. A whole signed refresh, and the repeat after a restart, have run on the host only: on a device they need an update server that it reaches over HTTPS. The arm64-v8a library has not run at all, and needs a phone.
-- **Clock recovery.** A backward clock defers an update as `Deferred(CLOCK)`, and since issue 07 the app then asks the user to check the date and time. tough stores the time at the start of every refresh, before it verifies anything (`Datastore::system_time`). So one check while the clock ran ahead, even one that failed, stops all updates until the real time has caught up, or until the user clears the app's storage. Scans go on with the data that is there. Recovery needs a design before updates go live.
 - **Production trust (issue 14).** No production root, keys or repository URL exist. Creating them, and the signing service, are maintainer decisions.
 - **Closed in issue 06.** Each of these is done:
   - packaging and the CI cross-build (9539368);

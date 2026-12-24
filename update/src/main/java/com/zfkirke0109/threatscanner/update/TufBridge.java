@@ -36,8 +36,8 @@ public final class TufBridge {
         /**
          * One of {@code invalid_argument}, {@code not_listed}, {@code too_large}, {@code transport},
          * {@code rejected} (TUF verification failed), {@code expired} (trusted metadata has expired: a freeze,
-         * or a repository that stopped re-signing), {@code clock} (the device clock reads earlier than a time this
-         * datastore has already seen) or {@code internal}.
+         * or a repository that stopped re-signing), {@code clock} (the device clock reads earlier than it did when
+         * the last refresh that verified began) or {@code internal}.
          */
         public String kind() {
             return kind;

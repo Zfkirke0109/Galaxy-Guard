@@ -99,6 +99,15 @@ class UpdateWorkerTest {
     }
 
     @Test
+    fun aFirstScheduleThatHasNotComeYetIsCorrected() {
+        // The clock ran ahead at the first start. The 72-hour warning would wait until that time had come.
+        status.markEnabled(T3)
+        status.markEnabled(T1)
+        status.markEnabled(T2)
+        assertEquals(T1, status.read().enabledAt)
+    }
+
+    @Test
     fun aFailedAttemptIsRecordedBeforeItIsReported() {
         for ((time, failure) in listOf(T1 to IllegalStateException("a bug"), T2 to OutOfMemoryError("too little memory"))) {
             val coordinator = UpdateCoordinator(status, Clock.fixed(time, ZoneOffset.UTC)) { throw failure }

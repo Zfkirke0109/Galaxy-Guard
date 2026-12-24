@@ -86,11 +86,11 @@ class UpdateStatusTextTest {
             UpdateStatus.Attempt(T0, Outcome.ACTIVATED, null) to "New data passed verification and is now in use.",
             UpdateStatus.Attempt(T0, Outcome.ALREADY_CURRENT, null) to "The data in use is current.",
             UpdateStatus.Attempt(T0, Outcome.DEFERRED, "TRANSPORT") to "The update server could not be reached.",
-            UpdateStatus.Attempt(T0, Outcome.DEFERRED, "CLOCK") to "The device clock reads earlier than a time already verified. Check the date and time.",
+            UpdateStatus.Attempt(T0, Outcome.DEFERRED, "CLOCK") to "The device clock reads earlier than a time already verified. Check the date and time. If they are right, updates go on once that time has come.",
             UpdateStatus.Attempt(T0, Outcome.DEFERRED, "LOW_SPACE") to "There was not enough free storage.",
             UpdateStatus.Attempt(T0, Outcome.DEFERRED, "REPOSITORY_CHANGED") to "The check did not finish.",
             UpdateStatus.Attempt(T0, Outcome.DEFERRED, "UNAVAILABLE") to "The check did not finish.",
-            UpdateStatus.Attempt(T0, Outcome.REJECTED, "METADATA_EXPIRED") to "The update server's signed data has expired, so it was not used.",
+            UpdateStatus.Attempt(T0, Outcome.REJECTED, "METADATA_EXPIRED") to "By this device's clock, the update server's signed data has expired, so it was not used. Check the date and time.",
             UpdateStatus.Attempt(T0, Outcome.REJECTED, "VERIFICATION_FAILED") to "The update did not pass verification, so it was not used.",
             UpdateStatus.Attempt(T0, Outcome.REJECTED, "STALE") to "The update did not pass verification, so it was not used.",
             // A reason a later version stored reads as the general case.
